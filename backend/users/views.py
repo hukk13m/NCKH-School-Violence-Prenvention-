@@ -39,13 +39,14 @@ def api_login(request):
                 }, status=status.HTTP_403_FORBIDDEN)
 
             dept_name = user.department.department_name if user.department else 'Khoa Công nghệ Thông tin'
-            class_name = user.student_class.class_name if user.student_class else ''
+            class_name = user.assigned_class.class_name if user.assigned_class else ''
             return Response({
                 'userId': str(user.id),
                 'fullName': user.full_name or f"{user.first_name} {user.last_name}".strip() or user.username,
                 'email': user.email or user.username,
                 'role': role_out,
                 'department': dept_name,
+                'assignedClass': class_name,
                 'studentClass': class_name,
                 'accessToken': 'token-12345',
                 'refreshToken': 'refresh-12345'

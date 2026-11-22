@@ -17,6 +17,14 @@ class CaseModel {
   final double riskScore;
   final String aiRecommendation;
   final bool isAnonymous;
+  final double toxicityScore;
+  final double sentimentScore;
+  final double keywordScore;
+  final double frequencyScore;
+  final double historyScore;
+  final String riskLevel;
+  final String severityLabel;
+  final String modelVersion;
   final List<EvidenceModel> evidences;
 
   CaseModel({
@@ -33,6 +41,14 @@ class CaseModel {
     this.riskScore = 0.5,
     this.aiRecommendation = '',
     this.isAnonymous = false,
+    this.toxicityScore = 0.0,
+    this.sentimentScore = 0.0,
+    this.keywordScore = 0.0,
+    this.frequencyScore = 0.0,
+    this.historyScore = 0.0,
+    this.riskLevel = 'Thấp',
+    this.severityLabel = '',
+    this.modelVersion = 'svps-severity-v1',
     required this.evidences,
   });
 
@@ -51,6 +67,14 @@ class CaseModel {
       riskScore: (json['risk_score'] as num?)?.toDouble() ?? 0.45,
       aiRecommendation: json['ai_recommendation'] as String? ?? '',
       isAnonymous: json['is_anonymous'] as bool? ?? false,
+      toxicityScore: (json['toxicity_score'] as num?)?.toDouble() ?? 0.0,
+      sentimentScore: (json['sentiment_score'] as num?)?.toDouble() ?? 0.0,
+      keywordScore: (json['keyword_score'] as num?)?.toDouble() ?? 0.0,
+      frequencyScore: (json['frequency_score'] as num?)?.toDouble() ?? 0.0,
+      historyScore: (json['history_score'] as num?)?.toDouble() ?? 0.0,
+      riskLevel: json['risk_level'] as String? ?? 'Thấp',
+      severityLabel: json['severity_label'] as String? ?? '',
+      modelVersion: json['model_version'] as String? ?? 'svps-severity-v1',
       evidences: (json['evidences'] as List<dynamic>?)
               ?.map((e) => EvidenceModel.fromJson(e as Map<String, dynamic>))
               .toList() ??

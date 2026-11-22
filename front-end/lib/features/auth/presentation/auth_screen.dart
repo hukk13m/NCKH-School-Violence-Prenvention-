@@ -293,48 +293,13 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
 
-              // Top Bar with Admin Portal link & Language Switcher
+              // Top Bar with Language Switcher
               Positioned(
                 top: 16,
                 right: 20,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Admin Portal Button
-                    InkWell(
-                      onTap: () => openUrl('/admin/'),
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.admin_panel_settings_outlined, size: 16, color: Color(0xFF033877)),
-                            const SizedBox(width: 6),
-                            Text(
-                              _locale == AppLocale.vi ? 'Trang Admin' : 'Admin Portal',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
-                                color: Color(0xFF033877),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     // Language Switcher
                     Container(
                       decoration: BoxDecoration(

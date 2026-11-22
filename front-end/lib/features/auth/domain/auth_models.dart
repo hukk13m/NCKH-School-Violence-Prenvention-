@@ -27,17 +27,20 @@ class AuthSession {
     required this.email,
     required this.role,
     this.department,
-    this.studentClass,
+    this.assignedClass,
+    String? studentClass,
     this.accessToken,
     this.refreshToken,
-  });
+  }) : _legacyStudentClass = studentClass;
 
   final String userId;
   final String fullName;
   final String email;
   final AuthRole role;
   final String? department;
-  final String? studentClass;
+  final String? assignedClass;
+  final String? _legacyStudentClass;
+  String? get studentClass => assignedClass ?? _legacyStudentClass;
   final String? accessToken;
   final String? refreshToken;
 }

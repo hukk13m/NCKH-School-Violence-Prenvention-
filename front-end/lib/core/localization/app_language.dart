@@ -66,9 +66,9 @@ class AppStrings {
 
   // ─── Teacher & Admin Tabs ────────────────────────────────────────────────────
   String get teacherTabOverview => isVi ? 'Tổng quan & Sự cố' : 'Overview & Cases';
-  String get teacherTabCreate => isVi ? 'Ghi nhận vi phạm' : 'Record Incident';
+  String get teacherTabCreate => isVi ? 'Báo cáo vi phạm' : 'Report Incident';
   String get teacherTabSos => isVi ? 'Điều phối SOS' : 'SOS Dispatch';
-  String get teacherTabHandled => isVi ? 'Hồ sơ đã xử lý' : 'Resolved Cases';
+  String get teacherTabHandled => isVi ? 'Quản lý hồ sơ' : 'Case Management';
   String get teacherTabChat => isVi ? 'Kênh trao đổi' : 'Advisory Chat';
 
   // ─── Student Reporting Form ──────────────────────────────────────────────────
@@ -154,11 +154,11 @@ class AppStrings {
       ? 'Tất cả các ca khẩn cấp và nguy cơ cao đều đã được điều phối xử lý an toàn.'
       : 'All emergency signals and high-risk cases have been safely resolved.';
 
-  // ─── Handled Cases Panel ─────────────────────────────────────────────────────
-  String get handledCasesTitle => isVi ? 'HỒ SƠ VỤ VIỆC ĐÃ XỬ LÝ & LƯU TRỮ' : 'RESOLVED & ARCHIVED CASE RECORDS';
+  // ─── Handled / Management Cases Panel ────────────────────────────────────────
+  String get handledCasesTitle => isVi ? 'QUẢN LÝ TOÀN BỘ HỒ SƠ VỤ VIỆC' : 'CAMPUS CASE & INCIDENT MANAGEMENT';
   String handledCasesSub(int count) => isVi
-      ? 'DANH SÁCH HỒ SƠ ĐÃ HOÀN TẤT ($count vụ việc)'
-      : 'COMPLETED CASE ARCHIVES ($count cases)';
+      ? 'TỔNG SỐ HỒ SƠ ĐÃ GHI NHẬN ($count hồ sơ)'
+      : 'ALL RECORDED CASES ($count cases)';
   String get noHandledTitle => isVi ? 'Chưa có hồ sơ nào ở trạng thái hoàn tất lưu trữ' : 'No cases currently archived as resolved';
   String get noHandledDesc => isVi
       ? 'Các vụ việc sau khi can thiệp giải quyết hoặc đóng hồ sơ sẽ được lưu trữ tại đây.'

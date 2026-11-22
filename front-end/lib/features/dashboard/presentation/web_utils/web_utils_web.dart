@@ -1,3 +1,4 @@
+import 'dart:ui_web' as ui_web;
 import 'dart:html' as html;
 import 'dart:typed_data';
 
@@ -98,7 +99,7 @@ Future<String?> getLocationWeb() async {
 }
 
 void openUrl(String url) {
-  html.window.location.href = url;
+  html.window.open(url, '_blank');
 }
 
 String? getSavedLocaleWeb() {
@@ -113,4 +114,28 @@ void saveLocaleWeb(String locale) {
   try {
     html.window.localStorage['app_locale'] = locale;
   } catch (_) {}
+}
+
+
+html.IFrameElement? _mapIFrameElement;
+
+void registerGMapEmbedView(String viewType, {String initialCoords = '10.772518,106.698021'}) {
+  ui_web.platformViewRegistry.registerViewFactory(viewType, (int viewId) {
+    final iframe = html.IFrameElement()
+      ..id = 'gmap-interactive-view'
+      ..src = 'https://maps.google.com/maps?q=&hl=vi&z=17&output=embed'
+      ..style.border = 'none'
+      ..style.width = '100%'
+      ..style.height = '100%';
+    _mapIFrameElement = iframe;
+    return iframe;
+  });
+}
+
+void updateGMapEmbedUrl(String coordsOrQuery) {
+  final clean = coordsOrQuery.replaceAll(' ', '+');
+  final url = 'https://maps.google.com/maps?q=$clean&hl=vi&z=17&output=embed';
+  if (_mapIFrameElement != null) {
+    _mapIFrameElement!.src = url;
+  }
 }

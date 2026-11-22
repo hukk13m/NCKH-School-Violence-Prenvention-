@@ -57,6 +57,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   // GlobalKeys for header popup positioning
   final GlobalKey _langKey = GlobalKey();
   final GlobalKey _notifKey = GlobalKey();
+  OverlayEntry? _notifOverlay;
+  int _historyPage = 1;
+  static const int _historyPageSize = 50;
 
   void _onTabSelected(int index) {
     setState(() => _selectedIndex = index);
@@ -177,6 +180,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    _closeNotificationPopup();
     AppLanguage.instance.localeNotifier.removeListener(_onLocaleChanged);
     _reportController.dispose();
     _locationController.dispose();
@@ -439,18 +443,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  // Notification popup
-  void _showNotificationPopup(BuildContext ctx) {
-    final rb = _notifKey.currentContext!.findRenderObject() as RenderBox;
-    final overlay =
-        Navigator.of(ctx).overlay!.context.findRenderObject() as RenderBox;
-    final pos = RelativeRect.fromRect(
-      Rect.fromPoints(
-        rb.localToGlobal(Offset.zero, ancestor: overlay),
-        rb.localToGlobal(rb.size.bottomRight(Offset.zero), ancestor: overlay),
-      ),
-      Offset.zero & overlay.size,
-    );
+  // Notification popup with toggle & outside dismissal
+  void _toggleNotificationPopup() {
+    if (_notifOverlay != null) {
+      _closeNotificationPopup();
+    } else {
+      _openNotificationPopup();
+    }
+  }
+
+  void _closeNotificationPopup() {
+    _notifOverlay?.remove();
+    _notifOverlay = null;
+    if (mounted) setState(() {});
+  }
+
+  void _openNotificationPopup() {
+    final rb = _notifKey.currentContext?.findRenderObject() as RenderBox?;
+    if (rb == null) return;
+    final overlay = Overlay.of(context);
+    final buttonOffset = rb.localToGlobal(Offset.zero);
+    final buttonSize = rb.size;
+
     final notifs = [
       _NotifItem(
         icon: Icons.check_circle_rounded,
@@ -471,87 +485,143 @@ class _DashboardScreenState extends State<DashboardScreen>
         time: 'Hôm qua',
       ),
     ];
-    showMenu<void>(
-      context: ctx,
-      position: pos,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
-      elevation: 10,
-      items: [
-        const PopupMenuItem<void>(
-          enabled: false,
-          height: 40,
-          child: Text(
-            'Thông báo',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: Color(0xFF0A2F5D),
-            ),
-          ),
-        ),
-        const PopupMenuDivider(height: 1),
-        ...notifs.map(
-          (n) => PopupMenuItem<void>(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: n.color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(n.icon, color: n.color, size: 19),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          n.title,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF0A2F5D),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          n.time,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF8AA5C7),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+
+    _notifOverlay = OverlayEntry(
+      builder: (context) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeNotificationPopup,
               ),
             ),
-          ),
-        ),
-        const PopupMenuDivider(height: 1),
-        PopupMenuItem<void>(
-          height: 40,
-          onTap: () {},
-          child: const Center(
-            child: Text(
-              'Xem tất cả thông báo',
-              style: TextStyle(
-                color: Color(0xFF0B6EDB),
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
+            Positioned(
+              top: buttonOffset.dy + buttonSize.height + 8,
+              left: (buttonOffset.dx + buttonSize.width - 340).clamp(16.0, double.infinity),
+              width: 340,
+              child: Material(
+                elevation: 12,
+                borderRadius: BorderRadius.circular(14),
+                color: Colors.white,
+                shadowColor: Colors.black.withValues(alpha: 0.18),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _isVietnamese ? 'Thông báo' : 'Notifications',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
+                                color: Color(0xFF033877),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE85D26),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Text(
+                                '3 mới',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                      ...notifs.map(
+                        (n) => InkWell(
+                          onTap: _closeNotificationPopup,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: n.color.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Icon(n.icon, color: n.color, size: 18),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        n.title,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: Color(0xFF0F172A),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        n.time,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                      InkWell(
+                        onTap: _closeNotificationPopup,
+                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Center(
+                            child: Text(
+                              _isVietnamese ? 'Đánh dấu đã đọc tất cả' : 'Mark all as read',
+                              style: const TextStyle(
+                                color: Color(0xFF033877),
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
+
+    overlay.insert(_notifOverlay!);
+    if (mounted) setState(() {});
   }
 
   // Account Popup / Profile Dialog
@@ -870,47 +940,38 @@ class _DashboardScreenState extends State<DashboardScreen>
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: isMobile
           ? AppBar(
-              backgroundColor: Colors.white,
+              backgroundColor: const Color(0xFF033877),
               elevation: 0.5,
+              iconTheme: const IconThemeData(color: Colors.white),
               title: Row(
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0A3878),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.school_rounded, color: Colors.white, size: 20),
-                  ),
-                  const SizedBox(width: 8),
-                  const Column(
+                  const SizedBox(width: 4),
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'HỆ THỐNG AN TOÀN',
-                        style: TextStyle(
-                          color: Color(0xFF0A3878),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
+                        _isVietnamese ? 'AN TOÀN HỌC ĐƯỜNG' : 'CAMPUS SAFETY',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
                       Text(
-                        'Cổng báo cáo & An toàn',
-                        style: TextStyle(
-                          color: Color(0xFFE85D26),
+                        _isVietnamese ? 'CỔNG SINH VIÊN' : 'STUDENT PORTAL',
+                        style: const TextStyle(
+                          color: Color(0xFF93C5FD),
                           fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ],
                   ),
                 ],
               ),
-              iconTheme: const IconThemeData(color: Color(0xFF0A3878)),
               actions: [
                 IconButton(
-                  icon: const Icon(Icons.account_circle_rounded, color: Color(0xFF0A3878)),
+                  icon: const Icon(Icons.account_circle_rounded, color: Colors.white),
                   onPressed: () => _showAccountPopup(context),
                 ),
               ],
@@ -983,9 +1044,15 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Widget _buildUnifiedHeader(ThemeData theme) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
+      decoration: BoxDecoration(
+        color: const Color(0xFF033877),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -993,7 +1060,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             height: 3,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0xFF0A3878), Color(0xFFE85D26)],
+                colors: [Color(0xFF38BDF8), Color(0xFFE85D26)],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
@@ -1006,45 +1073,27 @@ class _DashboardScreenState extends State<DashboardScreen>
                 InkWell(
                   onTap: () => setState(() => _selectedIndex = 0),
                   borderRadius: BorderRadius.circular(8),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0A3878),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.school_rounded,
+                      Text(
+                        _isVietnamese ? 'AN TOÀN HỌC ĐƯỜNG' : 'CAMPUS SAFETY',
+                        style: const TextStyle(
                           color: Colors.white,
-                          size: 20,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          letterSpacing: 0.5,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isVietnamese ? 'AN TOÀN HỌC ĐƯỜNG' : 'CAMPUS SAFETY',
-                            style: TextStyle(
-                              color: Color(0xFF0A3878),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14.5,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                          Text(
-                            _isVietnamese ? 'CỔNG SINH VIÊN' : 'STUDENT PORTAL',
-                            style: TextStyle(
-                              color: Color(0xFFE85D26),
-                              fontWeight: FontWeight.w700,
-                              fontSize: 10.5,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ],
+                      Text(
+                        _isVietnamese ? 'CỔNG SINH VIÊN' : 'STUDENT PORTAL',
+                        style: const TextStyle(
+                          color: Color(0xFF93C5FD),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          letterSpacing: 0.4,
+                        ),
                       ),
                     ],
                   ),
@@ -1058,114 +1107,127 @@ class _DashboardScreenState extends State<DashboardScreen>
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: List.generate(_items.length, (index) {
-                        final item = _items[index];
-                        final selected = _selectedIndex == index;
-                        final isSos = index == 1;
+                          final item = _items[index];
+                          final selected = _selectedIndex == index;
 
-                        return InkWell(
-                          onTap: () => _onTabSelected(index),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? (isSos ? const Color(0xFFFEF2F2) : const Color(0xFFF1F5F9))
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                              border: selected
-                                  ? Border.all(
-                                      color: isSos ? const Color(0xFFFCA5A5) : const Color(0xFFCBD5E1),
-                                      width: 1,
-                                    )
-                                  : null,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  item.icon,
-                                  size: 16,
+                          return InkWell(
+                            onTap: () => _onTabSelected(index),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              child: Text(
+                                item.title.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: selected ? FontWeight.w900 : FontWeight.w500,
                                   color: selected
-                                      ? (isSos ? const Color(0xFFDC2626) : const Color(0xFF0A3878))
-                                      : const Color(0xFF64748B),
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.75),
+                                  letterSpacing: 0.6,
                                 ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  item.title,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                    color: selected
-                                        ? (isSos ? const Color(0xFFDC2626) : const Color(0xFF0A3878))
-                                        : const Color(0xFF475569),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
-                        );
-                      }),
+                          );
+                        }),
+                      ),
                     ),
                   ),
                 ),
-                ),
                 const SizedBox(width: 16),
-                _HeaderAction(
-                  key: _langKey,
-                  label: _isVietnamese ? 'Tiếng Việt' : 'English',
-                  icon: Icons.language_rounded,
-                  onTap: () => _showLanguageMenu(context),
-                ),
-                const SizedBox(width: 8),
-                _HeaderAction(
-                  key: _notifKey,
-                  label: _isVietnamese ? 'Thông báo' : 'Notifications',
-                  icon: _hasNotification
-                      ? Icons.notifications_active_rounded
-                      : Icons.notifications_none_rounded,
-                  badge: _hasNotification ? '3' : null,
-                  onTap: () => _showNotificationPopup(context),
-                ),
-                const SizedBox(width: 8),
+                const LanguageSwitcherButton(),
+                const SizedBox(width: 10),
                 InkWell(
-                  onTap: () => _showAccountPopup(context),
+                  key: _notifKey,
+                  onTap: _toggleNotificationPopup,
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
+                      color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CircleAvatar(
-                          radius: 12,
-                          backgroundColor: const Color(0xFF0A3878).withValues(alpha: 0.12),
-                          child: const Icon(Icons.person_rounded, size: 14, color: Color(0xFF0A3878)),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            const Icon(
+                              Icons.notifications_outlined,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            if (_hasNotification)
+                              Positioned(
+                                top: -2,
+                                right: -2,
+                                child: Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFE85D26),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                        const SizedBox(width: 7),
+                        const SizedBox(width: 5),
                         Text(
-                          _isLoggedIn ? _userFullName : 'Đăng nhập',
+                          _isVietnamese ? 'Thông báo' : 'Notifications',
                           style: const TextStyle(
-                            color: Color(0xFF0A3878),
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            fontSize: 12.5,
+                            color: Colors.white,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Đăng xuất',
-                  icon: const Icon(Icons.logout_rounded, color: Color(0xFF64748B), size: 19),
+                const SizedBox(width: 10),
+                InkWell(
+                  onTap: () => _showAccountPopup(context),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      _isLoggedIn ? _userFullName : (_isVietnamese ? 'ĐĂNG NHẬP' : 'SIGN IN'),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
                   onPressed: () {
                     Navigator.of(context).pushReplacementNamed('/auth');
                   },
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: Text(
+                    _isVietnamese ? 'ĐĂNG XUẤT' : 'SIGN OUT',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1982,14 +2044,24 @@ class _DashboardScreenState extends State<DashboardScreen>
                   style: TextStyle(color: Color(0xFF64748B)),
                 ),
               )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _historyCases.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (ctx, index) {
-                  final item = _historyCases[index];
+            else ...[
+              Builder(
+                builder: (context) {
+                  final totalPages = (_historyCases.length / _historyPageSize).ceil();
+                  final safePage = _historyPage > totalPages && totalPages > 0 ? totalPages : _historyPage;
+                  final startIndex = (safePage - 1) * _historyPageSize;
+                  final pagedHistory = _historyCases.skip(startIndex).take(_historyPageSize).toList();
+                  final endIndex = startIndex + pagedHistory.length;
+
+                  return Column(
+                    children: [
+                      ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: pagedHistory.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (ctx, index) {
+                          final item = pagedHistory[index];
                   final isResolved = item.status.toLowerCase().contains('resolved') ||
                       item.status.toLowerCase().contains('closed') ||
                       item.status.contains('giải quyết');
@@ -2117,13 +2189,65 @@ class _DashboardScreenState extends State<DashboardScreen>
                   );
                 },
               ),
-          ],
-        ),
+              Container(
+                margin: const EdgeInsets.only(top: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Hiển thị ${startIndex + 1} - $endIndex trong tổng số ${_historyCases.length} báo cáo (50 dòng / trang)',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                    ),
+                    Row(
+                      children: [
+                        OutlinedButton(
+                          onPressed: safePage > 1 ? () => setState(() => _historyPage = safePage - 1) : null,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            foregroundColor: const Color(0xFF033877),
+                            side: BorderSide(color: safePage > 1 ? const Color(0xFF033877) : const Color(0xFFCBD5E1)),
+                          ),
+                          child: const Text('Trang trước'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Text(
+                            'Trang $safePage / ${totalPages > 0 ? totalPages : 1}',
+                            style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF033877), fontSize: 13),
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: safePage < totalPages ? () => setState(() => _historyPage = safePage + 1) : null,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            foregroundColor: const Color(0xFF033877),
+                            side: BorderSide(color: safePage < totalPages ? const Color(0xFF033877) : const Color(0xFFCBD5E1)),
+                          ),
+                          child: const Text('Trang sau'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
-    );
-  }
+    ],
+  ],
+),
+),
+);
+}
 
-  Widget _buildChatPanel() {
+Widget _buildChatPanel() {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(

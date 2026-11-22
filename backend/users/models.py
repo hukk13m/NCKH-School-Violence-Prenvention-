@@ -22,8 +22,16 @@ class Class(models.Model):
 class User(AbstractUser):
     role = models.ForeignKey(Role, on_delete=models.SET_NULL, null=True, blank=True)
     department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True)
-    student_class = models.ForeignKey(Class, on_delete=models.SET_NULL, null=True, blank=True)
+    assigned_class = models.ForeignKey(Class, on_delete=models.SET_NULL, null=True, blank=True)
     full_name = models.CharField(max_length=255, blank=True, null=True)
+
+    @property
+    def student_class(self):
+        return self.assigned_class
+
+    @student_class.setter
+    def student_class(self, val):
+        self.assigned_class = val
     status = models.CharField(max_length=20, default='active')
     class Meta:
         verbose_name_plural = "​​​Users"

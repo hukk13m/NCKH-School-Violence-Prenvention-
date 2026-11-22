@@ -26,3 +26,6 @@ void openUrl(String url) {}
 
 String? getSavedLocaleWeb() => null;
 void saveLocaleWeb(String locale) {}
+
+void registerGMapEmbedView(String viewType, {String initialCoords = '10.772518,106.698021'}) {}
+void updateGMapEmbedUrl(String coordsOrQuery) {}

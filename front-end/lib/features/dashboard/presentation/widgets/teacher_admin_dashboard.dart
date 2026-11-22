@@ -78,6 +78,7 @@ class TeacherAdminDashboard extends StatefulWidget {
   final String userDepartment;
   final String userId;
   final bool isAdmin;
+  final void Function(String caseId)? onSelectCase;
 
   const TeacherAdminDashboard({
     super.key,
@@ -87,6 +88,7 @@ class TeacherAdminDashboard extends StatefulWidget {
     required this.userDepartment,
     this.userId = '',
     this.isAdmin = false,
+    this.onSelectCase,
   });
 
   @override
@@ -96,10 +98,16 @@ class TeacherAdminDashboard extends StatefulWidget {
 class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
   String _selectedFilterTab = 'Tất cả';
   String _searchQuery = '';
-  String _selectedTimeRange = 'Hôm nay';
+  String _selectedTimeRange = 'Tất cả';
+  String _selectedCategory = 'Tất cả';
+  String _selectedStatus = 'Tất cả';
+  String _selectedRiskLevel = 'Tất cả';
+  String? _selectedMonthKey; // 'YYYY-MM' or null
+  int _currentPage = 1;
+  static const int _rowsPerPage = 50;
+
   bool _isLoading = false;
   final CaseService _caseService = CaseService();
-
   late List<AdminIncidentModel> _incidents;
 
   AppStrings get s => AppLanguage.instance.s;
@@ -152,11 +160,11 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
 
   AdminIncidentModel _mapCaseToIncident(CaseModel c) {
     final rScore = c.riskScore > 0 ? c.riskScore : 0.45;
-    final toxic = (rScore * 1.05).clamp(0.0, 1.0);
-    final sent = (rScore * 0.95).clamp(0.0, 1.0);
-    final keyw = rScore;
-    final freq = (rScore * 0.90).clamp(0.0, 1.0);
-    final hist = (rScore * 0.85).clamp(0.0, 1.0);
+    final toxic = c.toxicityScore > 0 ? c.toxicityScore : (rScore * 1.05).clamp(0.0, 1.0);
+    final sent = c.sentimentScore > 0 ? c.sentimentScore : (rScore * 0.95).clamp(0.0, 1.0);
+    final keyw = c.keywordScore > 0 ? c.keywordScore : rScore;
+    final freq = c.frequencyScore > 0 ? c.frequencyScore : (rScore * 0.90).clamp(0.0, 1.0);
+    final hist = c.historyScore > 0 ? c.historyScore : 0.0;
 
     return AdminIncidentModel(
       id: 'CASE-#${c.id.toString().padLeft(4, "0")}',
@@ -201,127 +209,73 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
     return keywords;
   }
 
-  void _loadSampleIncidents() {
-    _incidents = [
-      AdminIncidentModel(
-        id: 'SOS-2026-0042',
-        reporterName: 'Tín hiệu SOS Khẩn cấp',
-        isAnonymous: false,
-        incidentType: 'Cầu cứu khẩn cấp (SOS)',
-        location: 'Hành lang Tầng 3 - Tòa nhà Trung tâm',
-        description:
-            'Tín hiệu SOS kích hoạt trực tiếp từ học sinh kèm định vị GPS. Phát hiện nhóm người chặn đường đe dọa bạo lực thể chất và ép buộc ra cổng sau.',
-        flaggedKeywords: ['chặn đường', 'đe dọa', 'bạo lực', 'ép buộc'],
-        createdAt: DateTime.now().subtract(const Duration(minutes: 18)),
-        status: 'In Progress',
-        toxicityScore: 0.96,
-        sentimentScore: 0.94,
-        keywordScore: 0.95,
-        frequencyScore: 0.90,
-        historyScore: 0.92,
-        aiRationale:
-            'Nguy cơ khẩn cấp (RiskScore = 0.94): Kích hoạt tín hiệu SOS kèm định vị khẩn cấp, phát hiện từ khóa bạo lực thể chất trực tiếp và mức độ tiêu cực cực cao.',
-        evidenceThumbnails: ['GPS_Location_Pin.png', 'Audio_Record_01.wav'],
-        interventionNotes:
-            'Đội Tuần tra & Cố vấn học tập đã có mặt tại hiện trường lúc 14:15 để bảo vệ học sinh.',
-      ),
-      AdminIncidentModel(
-        id: 'CASE-2026-0142',
-        reporterName: 'Trần Minh Quang',
-        isAnonymous: false,
-        incidentType: 'Đe dọa & Bạo lực học đường',
-        location: 'Cổng sau trường học & Sân thể thao',
-        description:
-            'Bạn N. cùng nhóm bạn lớp bên nhắn trong nhóm rằng sẽ chặn đánh em sau giờ học tan trường và kêu mọi người cô lập không cho ai chơi với em nữa.',
-        flaggedKeywords: ['đánh', 'sau giờ học', 'chặn', 'cô lập', 'không chơi'],
-        createdAt: DateTime.now().subtract(const Duration(hours: 2, minutes: 25)),
-        status: 'New',
-        toxicityScore: 0.92,
-        sentimentScore: 0.86,
-        keywordScore: 0.90,
-        frequencyScore: 0.75,
-        historyScore: 0.85,
-        aiRationale:
-            'Nguy cơ cao (RiskScore = 0.87): Phát hiện ý định đe dọa bạo lực thể chất cụ thể kèm địa điểm/thời gian xảy ra và dấu hiệu cô lập xã hội lặp lại.',
-        evidenceThumbnails: ['Screenshot_Threat_Msg.jpg'],
-      ),
-      AdminIncidentModel(
-        id: 'CYBER-2026-0089',
-        reporterName: 'Ẩn danh',
-        isAnonymous: true,
-        incidentType: 'Bắt nạt trực tuyến (Cyberbullying)',
-        location: 'Nhóm mạng xã hội & Diễn đàn sinh viên',
-        description:
-            'Ảnh chụp màn hình các bài viết và bình luận miệt thị ngoại hình (body shaming), bôi nhọ danh dự và đe dọa phát tán thông tin riêng tư trong nhóm chat.',
-        flaggedKeywords: ['body shaming', 'bôi nhọ', 'phát tán', 'dọa đăng ảnh'],
-        createdAt: DateTime.now().subtract(const Duration(hours: 5)),
-        status: 'In Progress',
-        toxicityScore: 0.84,
-        sentimentScore: 0.80,
-        keywordScore: 0.75,
-        frequencyScore: 0.65,
-        historyScore: 0.60,
-        aiRationale:
-            'Nguy cơ cao (RiskScore = 0.75): Trích xuất văn bản OCR phát hiện xúc phạm danh dự nghiêm trọng, ngôn ngữ thù ghét và đe dọa lan truyền dữ liệu nhạy cảm.',
-        evidenceThumbnails: ['OCR_Screenshot_Chat1.png', 'OCR_Screenshot_Post.png'],
-        interventionNotes:
-            'Đã yêu cầu ban quản trị nhóm ẩn bài viết, chuyển thông tin cho chuyên viên tâm lý hỗ trợ em.',
-      ),
-      AdminIncidentModel(
-        id: 'CASE-2026-0138',
-        reporterName: 'Ẩn danh (#ANON-4912)',
-        isAnonymous: true,
-        incidentType: 'Cô lập xã hội & Tẩy chay',
-        location: 'Phòng học 402 - Khu Giảng đường A',
-        description:
-            'Em xin phản ánh hiện tượng cả nhóm tẩy chay, đuổi bạn cùng bàn ra khỏi nhóm học tập và không cho tham gia hoạt động nhóm trong suốt 2 tuần qua.',
-        flaggedKeywords: ['tẩy chay', 'đuổi khỏi nhóm', 'cô lập'],
-        createdAt: DateTime.now().subtract(const Duration(days: 1, hours: 3)),
-        status: 'In Progress',
-        toxicityScore: 0.45,
-        sentimentScore: 0.70,
-        keywordScore: 0.55,
-        frequencyScore: 0.60,
-        historyScore: 0.40,
-        aiRationale:
-            'Nguy cơ trung bình (RiskScore = 0.53): Dấu hiệu cô lập xã hội kéo dài, cảm xúc tiêu cực đáng kể nhưng chưa phát hiện bạo lực thể chất tức thời.',
-        evidenceThumbnails: [],
-        interventionNotes:
-            'Giáo viên chủ nhiệm đã trao đổi riêng với ban cán sự lớp để chấn chỉnh tinh thần đoàn kết.',
-      ),
-      AdminIncidentModel(
-        id: 'CASE-2026-0131',
-        reporterName: 'Lê Hoàng Nam',
-        isAnonymous: false,
-        incidentType: 'Xung đột & Xúc phạm lời nói',
-        location: 'Khu vực Căn-tin trung tâm',
-        description:
-            'Cự cãi to tiếng và xúc phạm lẫn nhau do va chạm xe trong bãi giữ xe, chưa xảy ra xô xát thể chất.',
-        flaggedKeywords: ['cự cãi', 'xúc phạm'],
-        createdAt: DateTime.now().subtract(const Duration(days: 2)),
-        status: 'Resolved',
-        toxicityScore: 0.35,
-        sentimentScore: 0.40,
-        keywordScore: 0.30,
-        frequencyScore: 0.20,
-        historyScore: 0.15,
-        aiRationale:
-            'Nguy cơ thấp (RiskScore = 0.30): Mâu thuẫn bộc phát cá nhân, không có tiền sử lặp lại, hai bên đã chủ động giảng hòa.',
-        evidenceThumbnails: [],
-        interventionNotes:
-            'Bảo vệ và Cố vấn học tập đã lập biên bản nhắc nhở, hai sinh viên đã bắt tay xin lỗi.',
-      ),
-    ];
-  }
-
+  // Multi-dimensional filtering logic
   List<AdminIncidentModel> get _filteredIncidents {
+    final now = DateTime.now();
+
     return _incidents.where((item) {
-      // Tab filter
+      // 1. Time range filter
+      if (_selectedTimeRange == 'Hôm nay') {
+        if (item.createdAt.year != now.year ||
+            item.createdAt.month != now.month ||
+            item.createdAt.day != now.day) {
+          return false;
+        }
+      } else if (_selectedTimeRange == '7 ngày qua') {
+        if (now.difference(item.createdAt).inDays > 7) return false;
+      } else if (_selectedTimeRange == '30 ngày qua') {
+        if (now.difference(item.createdAt).inDays > 30) return false;
+      } else if (_selectedTimeRange == 'Học kỳ 1 (T9/2026 - T10/2026)' ||
+                 _selectedTimeRange == 'Học kỳ 1') {
+        if (!(item.createdAt.year == 2026 && item.createdAt.month >= 9)) return false;
+      } else if (_selectedTimeRange == 'Học kỳ 2 (T1/2026 - T8/2026)' ||
+                 _selectedTimeRange == 'Học kỳ 2') {
+        if (!(item.createdAt.year == 2026 && item.createdAt.month >= 1 && item.createdAt.month <= 8)) {
+          return false;
+        }
+      } else if (_selectedTimeRange == 'Năm 2025 (T11/2025 - T12/2025)') {
+        if (item.createdAt.year != 2025) return false;
+      }
+
+      // 2. Specific Month bar click filter
+      if (_selectedMonthKey != null) {
+        final key = '${item.createdAt.year}-${item.createdAt.month.toString().padLeft(2, '0')}';
+        if (key != _selectedMonthKey) return false;
+      }
+
+      // 3. Category filter
+      if (_selectedCategory != 'Tất cả') {
+        final viType = _formatIncidentTypeVi(item.incidentType);
+        if (viType != _selectedCategory && item.incidentType != _selectedCategory) {
+          return false;
+        }
+      }
+
+      // 4. Status filter
+      if (_selectedStatus != 'Tất cả') {
+        if (_selectedStatus == 'Mới tiếp nhận' && item.status != 'New') return false;
+        if (_selectedStatus == 'Đang thụ lý' && item.status != 'In Progress') return false;
+        if (_selectedStatus == 'Đã giải quyết' && item.status != 'Resolved') return false;
+      }
+
+      // 5. Risk Level filter
+      if (_selectedRiskLevel != 'Tất cả') {
+        if (_selectedRiskLevel.startsWith('Khẩn cấp') && item.riskScore < 0.80) return false;
+        if (_selectedRiskLevel.startsWith('Nguy cơ cao') &&
+            (item.riskScore < 0.65 || item.riskScore >= 0.80)) return false;
+        if (_selectedRiskLevel.startsWith('Trung bình') &&
+            (item.riskScore < 0.35 || item.riskScore >= 0.65)) return false;
+        if (_selectedRiskLevel.startsWith('Thấp') && item.riskScore >= 0.35) return false;
+      }
+
+      // 6. Quick Tab filter
       if (_selectedFilterTab == 'Khẩn cấp / SOS' && item.riskScore < 0.80) {
         return false;
       }
       if (_selectedFilterTab == 'Cyberbullying' &&
-          !item.incidentType.toLowerCase().contains('cyber')) {
+          !item.incidentType.toLowerCase().contains('cyber') &&
+          !item.incidentType.toLowerCase().contains('mạng') &&
+          !item.incidentType.toLowerCase().contains('trực tuyến')) {
         return false;
       }
       if (_selectedFilterTab == 'Đang xử lý' && item.status != 'In Progress') {
@@ -331,28 +285,65 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
         return false;
       }
 
-      // Search query
+      // 7. Search query
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
+        final viType = _formatIncidentTypeVi(item.incidentType).toLowerCase();
         final match = item.id.toLowerCase().contains(q) ||
             item.description.toLowerCase().contains(q) ||
             item.location.toLowerCase().contains(q) ||
             item.incidentType.toLowerCase().contains(q) ||
+            viType.contains(q) ||
             item.reporterName.toLowerCase().contains(q);
         if (!match) return false;
       }
 
       return true;
     }).toList()
-      ..sort((a, b) => b.riskScore.compareTo(a.riskScore)); // Sort by RiskScore
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  void _resetAllFilters() {
+    setState(() {
+      _selectedFilterTab = 'Tất cả';
+      _searchQuery = '';
+      _selectedTimeRange = 'Tất cả';
+      _selectedCategory = 'Tất cả';
+      _selectedStatus = 'Tất cả';
+      _selectedRiskLevel = 'Tất cả';
+      _selectedMonthKey = null;
+      _currentPage = 1;
+    });
+  }
+
+  bool get _isFilterActive {
+    return _selectedFilterTab != 'Tất cả' ||
+        _searchQuery.isNotEmpty ||
+        _selectedTimeRange != 'Tất cả' ||
+        _selectedCategory != 'Tất cả' ||
+        _selectedStatus != 'Tất cả' ||
+        _selectedRiskLevel != 'Tất cả' ||
+        _selectedMonthKey != null;
+  }
+
+  List<String> get _availableCategories {
+    final setCats = <String>{};
+    for (final inc in _incidents) {
+      final name = _formatIncidentTypeVi(inc.incidentType);
+      if (name.isNotEmpty) setCats.add(name);
+    }
+    final sorted = setCats.toList()..sort();
+    return ['Tất cả', ...sorted];
   }
 
   @override
   Widget build(BuildContext context) {
+    final totalCount = _incidents.length;
     final urgentCount = _incidents.where((i) => i.riskScore >= 0.80).length;
     final highRiskCount = _incidents
         .where((i) => i.riskScore >= 0.65 && i.riskScore < 0.80)
         .length;
+    final newCount = _incidents.where((i) => i.status == 'New').length;
     final inProgressCount =
         _incidents.where((i) => i.status == 'In Progress').length;
     final resolvedCount =
@@ -366,29 +357,31 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-          // 1. Top Greeting & Quick Action Header
-          _buildTopBanner(),
-          const SizedBox(height: 24),
+              // 1. Top Greeting & Quick Action Header
+              _buildTopBanner(),
+              const SizedBox(height: 24),
 
-          // 2. Risk KPI Metric Cards
-          _buildKpiMetrics(
-            urgentCount: urgentCount,
-            highRiskCount: highRiskCount,
-            inProgressCount: inProgressCount,
-            resolvedCount: resolvedCount,
+              // 2. Risk & Volume KPI Metric Cards (Tổng các vụ, Khẩn cấp, Nguy cơ, Đang xử lý, Đã giải quyết)
+              _buildKpiMetrics(
+                totalCount: totalCount,
+                urgentCount: urgentCount,
+                highRiskCount: highRiskCount,
+                newCount: newCount,
+                inProgressCount: inProgressCount,
+                resolvedCount: resolvedCount,
+              ),
+              const SizedBox(height: 24),
+
+              // 3. Visual Analytics (Sơ đồ xu hướng 12 tháng, Cơ cấu Danh mục & Ma trận rủi ro)
+              _buildVisualAnalytics(),
+              const SizedBox(height: 24),
+
+              // 4. Incident Priority Queue Table with Explainable AI & Multi-Filter Bar
+              _buildIncidentQueueSection(),
+            ],
           ),
-          const SizedBox(height: 24),
-
-          // 3. Visual Analytics (Charts: Categories & Severity breakdown)
-          _buildVisualAnalytics(),
-          const SizedBox(height: 24),
-
-          // 4. Incident Priority Queue Table with Explainable AI & Actions
-          _buildIncidentQueueSection(),
-        ],
+        ),
       ),
-    ),
-    ),
     );
   }
 
@@ -412,20 +405,6 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
       ),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F2942).withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.shield_outlined,
-              color: Color(0xFF0F2942),
-              size: 26,
-            ),
-          ),
-          const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +413,7 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                   children: [
                     Text(
                       s.isVi ? 'TRUNG TÂM GIÁM SÁT AN TOÀN HỌC ĐƯỜNG' : 'CAMPUS SAFETY MONITORING CENTER',
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: Color(0xFF0F2942),
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
@@ -443,36 +422,23 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                     ),
                     const SizedBox(width: 10),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: const Color(0xFFECFDF5),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.fiber_manual_record, size: 8, color: Color(0xFF059669)),
-                          const SizedBox(width: 4),
-                          Text(
-                            s.isVi ? 'ĐỒNG BỘ DỮ LIỆU' : 'DATA SYNCED',
-                            style: TextStyle(
-                              color: Color(0xFF059669),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        s.isVi ? 'ĐỒNG BỘ DỮ LIỆU' : 'DATA SYNCED',
+                        style: const TextStyle(
+                          color: Color(0xFF059669),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      icon: const Icon(Icons.refresh_rounded, color: Color(0xFF64748B), size: 19),
-                      tooltip: 'Tải lại dữ liệu từ Database',
-                      onPressed: _fetchRealIncidents,
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   'Kính chào ${widget.userFullName} (${widget.userRole} • ${widget.userDepartment})',
                   style: const TextStyle(
@@ -481,18 +447,12 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-
               ],
             ),
           ),
           const SizedBox(width: 16),
-          ElevatedButton.icon(
+          ElevatedButton(
             onPressed: widget.onCreateReportPressed,
-            icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
-            label: Text(
-              s.isVi ? 'Tạo phản ánh mới' : 'Record Incident',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-            ),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0F2942),
               foregroundColor: Colors.white,
@@ -502,6 +462,10 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
+            child: Text(
+              s.isVi ? 'Tạo phản ánh mới' : 'Record Incident',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
           ),
         ],
       ),
@@ -509,50 +473,61 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
   }
 
   // ---------------------------------------------------------------------------
-  // KPI Metrics (4 Cards)
+  // KPI Metrics (5 Cards including Total Cases)
   // ---------------------------------------------------------------------------
   Widget _buildKpiMetrics({
+    required int totalCount,
     required int urgentCount,
     required int highRiskCount,
+    required int newCount,
     required int inProgressCount,
     required int resolvedCount,
   }) {
+    final resolutionRate = totalCount > 0 ? ((resolvedCount / totalCount) * 100).toInt() : 0;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 900;
         final cardWidth = isNarrow
             ? (constraints.maxWidth - 12) / 2
-            : (constraints.maxWidth - 36) / 4;
+            : (constraints.maxWidth - 48) / 5;
 
         return Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
             _kpiCard(
+              title: s.isVi ? 'Tổng số vụ việc' : 'Total Cases',
+              subtitle: s.isVi ? 'Toàn bộ hồ sơ ghi nhận' : 'All recorded cases',
+              value: '$totalCount',
+              color: const Color(0xFF033877), // Navy
+              width: cardWidth,
+            ),
+            _kpiCard(
               title: s.isVi ? 'Khẩn cấp / SOS' : 'Critical / SOS',
+              subtitle: s.isVi ? 'Nguy cơ nghiêm trọng >= 80%' : 'Urgent action required',
               value: '$urgentCount',
-              icon: Icons.emergency_rounded,
               color: const Color(0xFFEF4444), // Red
               width: cardWidth,
             ),
             _kpiCard(
               title: s.isVi ? 'Nguy cơ cao' : 'High Risk',
+              subtitle: s.isVi ? 'Rủi ro AI 65% - 79%' : 'Risk score >= 65%',
               value: '$highRiskCount',
-              icon: Icons.warning_amber_rounded,
               color: const Color(0xFFF97316), // Orange
               width: cardWidth,
             ),
             _kpiCard(
               title: s.isVi ? 'Đang thụ lý' : 'In Progress',
+              subtitle: s.isVi ? 'Đang tiến hành can thiệp' : 'Active review',
               value: '$inProgressCount',
-              icon: Icons.pending_actions_rounded,
               color: const Color(0xFF0284C7), // Blue
               width: cardWidth,
             ),
             _kpiCard(
               title: s.isVi ? 'Đã giải quyết' : 'Resolved',
+              subtitle: s.isVi ? '$resolutionRate% tỷ lệ hoàn tất' : '$resolutionRate% completed',
               value: '$resolvedCount',
-              icon: Icons.task_alt_rounded,
               color: const Color(0xFF10B981), // Green
               width: cardWidth,
             ),
@@ -564,14 +539,14 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
 
   Widget _kpiCard({
     required String title,
+    required String subtitle,
     required String value,
-    required IconData icon,
     required Color color,
     required double width,
   }) {
     return Container(
       width: width,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -587,16 +562,6 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(height: 14),
           Text(
             value,
             style: TextStyle(
@@ -605,13 +570,22 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
               color: color,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             title,
             style: const TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
               color: Color(0xFF1E293B),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF64748B),
             ),
           ),
         ],
@@ -620,11 +594,11 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
   }
 
   // ---------------------------------------------------------------------------
-  // Visual Analytics (Charts)
+  // Visual Analytics (Charts: Monthly Timeline + Category Breakdown + Severity)
   // ---------------------------------------------------------------------------
   Widget _buildVisualAnalytics() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -640,234 +614,88 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header with Title & Reset indicator
           Row(
             children: [
               Container(
                 width: 4,
-                height: 20,
+                height: 22,
                 decoration: BoxDecoration(
                   color: const Color(0xFF033877),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Phân tích cơ cấu vi phạm & Mức độ rủi ro',
-                      style: TextStyle(
-                        fontSize: 16,
+                      s.isVi
+                          ? 'BÁO CÁO PHÂN TÍCH TỔNG QUAN & SƠ ĐỒ DỮ LIỆU'
+                          : 'COMPREHENSIVE ANALYTICS & VISUAL METRICS',
+                      style: const TextStyle(
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                         color: Color(0xFF033877),
+                        letterSpacing: 0.3,
                       ),
                     ),
-
+                    const SizedBox(height: 2),
+                    Text(
+                      s.isVi
+                          ? 'Thống kê phân bổ theo thời gian 12 tháng, cơ cấu danh mục vi phạm và phân tầng rủi ro'
+                          : '12-Month incident volume trends, category breakdowns, and risk severity matrix',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
                   ],
                 ),
               ),
-              // Time Range Selector
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedTimeRange,
-                    isDense: true,
-                    style: const TextStyle(
-                      color: Color(0xFF033877),
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    icon: const Icon(Icons.arrow_drop_down_rounded,
-                        color: Color(0xFF033877)),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'Hôm nay', child: Text('Hôm nay')),
-                      DropdownMenuItem(
-                          value: '7 ngày qua', child: Text('7 ngày qua')),
-                      DropdownMenuItem(
-                          value: '30 ngày qua', child: Text('30 ngày qua')),
-                      DropdownMenuItem(
-                          value: 'Học kỳ 1', child: Text('Học kỳ 1')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => _selectedTimeRange = val);
-                    },
+              if (_selectedMonthKey != null)
+                TextButton.icon(
+                  onPressed: () => setState(() => _selectedMonthKey = null),
+                  icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFFE85D26)),
+                  label: Text(
+                    'Bỏ lọc tháng $_selectedMonthKey',
+                    style: const TextStyle(color: Color(0xFFE85D26), fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ),
-              ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
 
-          // Horizontal Progress breakdown bars
-          Row(
-            children: [
-              Expanded(
-                flex: 5,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          // 1. Biểu đồ Cột Xu Hướng 12 Tháng (Interactive Monthly Column Chart)
+          _buildMonthlyTimelineChart(),
+          const SizedBox(height: 26),
+
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 22),
+
+          // 2. Hai khối: Cơ cấu Danh mục Vi phạm & Phân tầng Nguy cơ
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 850;
+              if (isNarrow) {
+                return Column(
                   children: [
-                    Text(
-                      s.isVi ? 'Phân loại hành vi vi phạm phổ biến' : 'Common Incident Categories',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF334155),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildDynamicCategoryBars(),
+                    _buildCategoryBreakdownSection(),
+                    const SizedBox(height: 24),
+                    _buildSeverityMatrixSection(),
                   ],
-                ),
-              ),
-              const SizedBox(width: 32),
-              Expanded(
-                flex: 4,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.isVi ? 'Tỷ lệ phân tầng nguy cơ (Risk Severity)' : 'Risk Severity Breakdown',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF334155),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _severityRatioBar(),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _categoryBar(String label, double ratio, Color color) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
-            ),
-            Text(
-              '${(ratio * 100).toInt()}%',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(
-            value: ratio,
-            backgroundColor: const Color(0xFFF1F5F9),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-            minHeight: 7,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDynamicCategoryBars() {
-    if (_incidents.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('Đang tải dữ liệu thực tế từ Database...', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
-      );
-    }
-    final counts = <String, int>{};
-    for (final inc in _incidents) {
-      final t = inc.incidentType.isNotEmpty ? inc.incidentType : 'Khác';
-      counts[t] = (counts[t] ?? 0) + 1;
-    }
-    final sorted = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    final topList = sorted.take(4).toList();
-    final total = _incidents.length;
-    final colors = [
-      const Color(0xFF0284C7),
-      const Color(0xFFEF4444),
-      const Color(0xFFF59E0B),
-      const Color(0xFF8B5CF6),
-    ];
-
-    return Column(
-      children: List.generate(topList.length, (i) {
-        final entry = topList[i];
-        final ratio = entry.value / total;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: _categoryBar('${entry.key} (${entry.value} vụ)', ratio, colors[i % colors.length]),
-        );
-      }),
-    );
-  }
-
-  Widget _severityRatioBar() {
-    final total = _incidents.isEmpty ? 1 : _incidents.length;
-    final urgent = _incidents.where((i) => i.riskScore >= 0.80).length;
-    final high = _incidents.where((i) => i.riskScore >= 0.65 && i.riskScore < 0.80).length;
-    final medium = _incidents.where((i) => i.riskScore >= 0.35 && i.riskScore < 0.65).length;
-    final low = _incidents.where((i) => i.riskScore < 0.35).length;
-
-    final uPct = (urgent / total * 100).toInt();
-    final hPct = (high / total * 100).toInt();
-    final mPct = (medium / total * 100).toInt();
-    final lPct = (low / total * 100).toInt();
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        children: [
-          // Segmented Bar
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: SizedBox(
-              height: 14,
-              child: Row(
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(flex: urgent > 0 ? urgent : 1, child: Container(color: const Color(0xFFEF4444))),
-                  Expanded(flex: high > 0 ? high : 1, child: Container(color: const Color(0xFFF97316))),
-                  Expanded(flex: medium > 0 ? medium : 1, child: Container(color: const Color(0xFFF59E0B))),
-                  Expanded(flex: low > 0 ? low : 1, child: Container(color: const Color(0xFF10B981))),
+                  Expanded(flex: 6, child: _buildCategoryBreakdownSection()),
+                  const SizedBox(width: 28),
+                  Expanded(flex: 5, child: _buildSeverityMatrixSection()),
                 ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          // Legend
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _LegendItem(color: const Color(0xFFEF4444), label: 'Khẩn cấp ($urgent - $uPct%)'),
-              _LegendItem(color: const Color(0xFFF97316), label: 'Nguy cơ cao ($high - $hPct%)'),
-              _LegendItem(color: const Color(0xFFF59E0B), label: 'Trung bình ($medium - $mPct%)'),
-              _LegendItem(color: const Color(0xFF10B981), label: 'Thấp ($low - $lPct%)'),
-            ],
+              );
+            },
           ),
         ],
       ),
@@ -875,7 +703,445 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
   }
 
   // ---------------------------------------------------------------------------
-  // Incident Priority Queue Section
+  // 1. Biểu đồ Cột Xu Hướng 12 Tháng (Monthly Column Chart)
+  // ---------------------------------------------------------------------------
+  Widget _buildMonthlyTimelineChart() {
+    // Generate the 12 months from 2025-11 to 2026-10
+    final months = [
+      (2025, 11, 'T11/25'),
+      (2025, 12, 'T12/25'),
+      (2026, 1, 'T01/26'),
+      (2026, 2, 'T02/26'),
+      (2026, 3, 'T03/26'),
+      (2026, 4, 'T04/26'),
+      (2026, 5, 'T05/26'),
+      (2026, 6, 'T06/26'),
+      (2026, 7, 'T07/26'),
+      (2026, 8, 'T08/26'),
+      (2026, 9, 'T09/26'),
+      (2026, 10, 'T10/26'),
+    ];
+
+    final monthCounts = <String, int>{};
+    for (final inc in _incidents) {
+      final key = '${inc.createdAt.year}-${inc.createdAt.month.toString().padLeft(2, '0')}';
+      monthCounts[key] = (monthCounts[key] ?? 0) + 1;
+    }
+
+    int maxCount = 1;
+    for (final m in months) {
+      final key = '${m.$1}-${m.$2.toString().padLeft(2, '0')}';
+      final c = monthCounts[key] ?? 0;
+      if (c > maxCount) maxCount = c;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                s.isVi ? 'Biểu đồ diễn biến vụ việc theo 12 tháng (11/2025 - 10/2026)' : '12-Month Incident Trend Analysis',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              Text(
+                s.isVi ? 'Bấm vào cột tháng để lọc chi tiết' : 'Click bar to filter month',
+                style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontStyle: FontStyle.italic),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Chart Bars Area
+          SizedBox(
+            height: 165,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: months.map((m) {
+                final key = '${m.$1}-${m.$2.toString().padLeft(2, '0')}';
+                final count = monthCounts[key] ?? 0;
+                final isSelected = _selectedMonthKey == key;
+                final heightFactor = maxCount > 0 ? (count / maxCount) : 0.0;
+                final barHeight = (heightFactor * 95).clamp(8.0, 95.0);
+
+                return Expanded(
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        if (_selectedMonthKey == key) {
+                          _selectedMonthKey = null;
+                        } else {
+                          _selectedMonthKey = key;
+                        }
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          // Count badge above bar
+                          Text(
+                            '$count',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
+                              color: isSelected ? const Color(0xFFE85D26) : const Color(0xFF334155),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+
+                          // Vertical Column Bar
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 300),
+                            height: barHeight,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: isSelected
+                                    ? [const Color(0xFFE85D26), const Color(0xFFF97316)]
+                                    : count >= 15
+                                        ? [const Color(0xFF033877), const Color(0xFF0284C7)]
+                                        : [const Color(0xFF38BDF8), const Color(0xFF93C5FD)],
+                              ),
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                              boxShadow: isSelected
+                                  ? [
+                                      BoxShadow(
+                                        color: const Color(0xFFE85D26).withValues(alpha: 0.35),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+
+                          // Month label below bar
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: isSelected ? const Color(0xFFE85D26) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              m.$3,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                color: isSelected ? Colors.white : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Cơ cấu Danh mục Vi phạm (Category Breakdown Section)
+  // ---------------------------------------------------------------------------
+  Widget _buildCategoryBreakdownSection() {
+    if (_incidents.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Text('Đang tải dữ liệu từ Database...', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
+      );
+    }
+
+    final counts = <String, int>{};
+    for (final inc in _incidents) {
+      final t = _formatIncidentTypeVi(inc.incidentType);
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+
+    final sorted = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final total = _incidents.length;
+
+    final categoryColors = [
+      const Color(0xFF0284C7), // Blue
+      const Color(0xFFEF4444), // Red
+      const Color(0xFFF59E0B), // Amber
+      const Color(0xFF8B5CF6), // Purple
+      const Color(0xFF10B981), // Emerald
+      const Color(0xFFEC4899), // Pink
+      const Color(0xFF06B6D4), // Cyan
+      const Color(0xFF64748B), // Slate
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              s.isVi ? 'Cơ cấu danh mục vi phạm' : 'Incident Category Breakdown',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+            if (_selectedCategory != 'Tất cả')
+              InkWell(
+                onTap: () => setState(() => _selectedCategory = 'Tất cả'),
+                child: const Text(
+                  'Xem tất cả',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF0284C7), fontWeight: FontWeight.w700),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        ...List.generate(sorted.length, (i) {
+          final entry = sorted[i];
+          final ratio = total > 0 ? entry.value / total : 0.0;
+          final color = categoryColors[i % categoryColors.length];
+          final isSelected = _selectedCategory == entry.key;
+
+          return InkWell(
+            onTap: () {
+              setState(() {
+                if (_selectedCategory == entry.key) {
+                  _selectedCategory = 'Tất cả';
+                } else {
+                  _selectedCategory = entry.key;
+                }
+              });
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              margin: const EdgeInsets.only(bottom: 6),
+              decoration: BoxDecoration(
+                color: isSelected ? color.withValues(alpha: 0.10) : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                border: isSelected ? Border.all(color: color, width: 1.2) : null,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          entry.key,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                            color: isSelected ? const Color(0xFF0F2942) : const Color(0xFF334155),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        '${entry.value} vụ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: isSelected ? color : const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '${(ratio * 100).toStringAsFixed(1)}%',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      backgroundColor: const Color(0xFFF1F5F9),
+                      valueColor: AlwaysStoppedAnimation<Color>(color),
+                      minHeight: 5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Phân tầng Nguy cơ & Ma trận Xử lý (Severity & Status Matrix)
+  // ---------------------------------------------------------------------------
+  Widget _buildSeverityMatrixSection() {
+    final total = _incidents.isEmpty ? 1 : _incidents.length;
+    final urgent = _incidents.where((i) => i.riskScore >= 0.80).length;
+    final high = _incidents.where((i) => i.riskScore >= 0.65 && i.riskScore < 0.80).length;
+    final medium = _incidents.where((i) => i.riskScore >= 0.35 && i.riskScore < 0.65).length;
+    final low = _incidents.where((i) => i.riskScore < 0.35).length;
+
+    final resolved = _incidents.where((i) => i.status == 'Resolved').length;
+    final inProgress = _incidents.where((i) => i.status == 'In Progress').length;
+    final newCases = _incidents.where((i) => i.status == 'New').length;
+
+    final uPct = (urgent / total * 100).toInt();
+    final hPct = (high / total * 100).toInt();
+    final mPct = (medium / total * 100).toInt();
+    final lPct = (low / total * 100).toInt();
+
+    final resolutionRate = ((resolved / total) * 100).toInt();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.isVi ? 'Phân tầng rủi ro & Tiến độ xử lý' : 'Risk Severity & Resolution Progress',
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Multi-segmented Severity Bar
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tỷ lệ phân tầng nguy cơ AI (Risk Score)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  height: 16,
+                  child: Row(
+                    children: [
+                      Expanded(flex: urgent > 0 ? urgent : 1, child: Container(color: const Color(0xFFEF4444))),
+                      Expanded(flex: high > 0 ? high : 1, child: Container(color: const Color(0xFFF97316))),
+                      Expanded(flex: medium > 0 ? medium : 1, child: Container(color: const Color(0xFFF59E0B))),
+                      Expanded(flex: low > 0 ? low : 1, child: Container(color: const Color(0xFF10B981))),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  _LegendItem(color: const Color(0xFFEF4444), label: 'Khẩn cấp: $urgent ($uPct%)'),
+                  _LegendItem(color: const Color(0xFFF97316), label: 'Nguy cơ cao: $high ($hPct%)'),
+                  _LegendItem(color: const Color(0xFFF59E0B), label: 'Trung bình: $medium ($mPct%)'),
+                  _LegendItem(color: const Color(0xFF10B981), label: 'Thấp: $low ($lPct%)'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Resolution Summary Gauge Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Tỷ lệ giải quyết hồ sơ vụ việc',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                  ),
+                  Text(
+                    '$resolutionRate%',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF10B981)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: resolutionRate / 100.0,
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
+                  minHeight: 8,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('• Đã giải quyết: $resolved vụ', style: const TextStyle(fontSize: 11.5, color: Color(0xFF047857), fontWeight: FontWeight.w700)),
+                  Text('• Đang xử lý: $inProgress vụ', style: const TextStyle(fontSize: 11.5, color: Color(0xFF0284C7), fontWeight: FontWeight.w700)),
+                  Text('• Chờ tiếp nhận: $newCases vụ', style: const TextStyle(fontSize: 11.5, color: Color(0xFF7C3AED), fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Incident Priority Queue Section with Multi-Filter Toolbar
   // ---------------------------------------------------------------------------
   Widget _buildIncidentQueueSection() {
     final list = _filteredIncidents;
@@ -896,7 +1162,7 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Section Title & Search/Tabs
+          // Section Title & Search Input
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
             child: Row(
@@ -914,7 +1180,9 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      s.isVi ? 'Danh sách vụ việc ưu tiên (${_filteredIncidents.length} / ${_incidents.length} từ Database)' : 'Priority Incident Queue (${_filteredIncidents.length} / ${_incidents.length} from DB)',
+                      s.isVi
+                          ? 'Danh sách vụ việc ưu tiên (${list.length} / ${_incidents.length} từ Database)'
+                          : 'Priority Incident Queue (${list.length} / ${_incidents.length} from DB)',
                       style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
@@ -924,9 +1192,10 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                   ],
                 ),
                 const Spacer(),
+
                 // Search Input
                 SizedBox(
-                  width: 260,
+                  width: 280,
                   height: 38,
                   child: TextField(
                     onChanged: (val) => setState(() => _searchQuery = val),
@@ -938,6 +1207,12 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                       hintStyle: const TextStyle(fontSize: 12.5),
                       prefixIcon: const Icon(Icons.search_rounded,
                           size: 18, color: Color(0xFF64748B)),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              onPressed: () => setState(() => _searchQuery = ''),
+                            )
+                          : null,
                       contentPadding: EdgeInsets.zero,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -954,7 +1229,11 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
             ),
           ),
 
-          // Filter Tab Pills
+          // Multi-Dimensional Filter Dropdowns Toolbar
+          _buildMultiFilterToolbar(),
+          const SizedBox(height: 10),
+
+          // Quick Filter Tab Pills
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Wrap(
@@ -998,47 +1277,290 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
 
           // Incident List / Table
           if (list.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
               child: Center(
-                child: Text(
-                  'Không tìm thấy vụ việc nào phù hợp với bộ lọc hiện tại.',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+                child: Column(
+                  children: [
+                    const Icon(Icons.search_off_rounded, size: 42, color: Color(0xFF94A3B8)),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Không tìm thấy vụ việc nào phù hợp với bộ lọc hiện tại.',
+                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+                    ),
+                    if (_isFilterActive) ...[
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: _resetAllFilters,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('Đặt lại tất cả bộ lọc'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF033877),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: list.length,
-              separatorBuilder: (ctx, idx) =>
-                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
-              itemBuilder: (context, index) {
-                final item = list[index];
-                return _buildIncidentRow(item);
+          else ...[
+            Builder(
+              builder: (context) {
+                final totalPages = (list.length / _rowsPerPage).ceil();
+                final safePage = _currentPage > totalPages && totalPages > 0 ? totalPages : _currentPage;
+                final startIndex = (safePage - 1) * _rowsPerPage;
+                final pagedList = list.skip(startIndex).take(_rowsPerPage).toList();
+                final endIndex = (startIndex + pagedList.length);
+
+                return Column(
+                  children: [
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: pagedList.length,
+                      separatorBuilder: (ctx, idx) =>
+                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                      itemBuilder: (context, index) {
+                        final item = pagedList[index];
+                        return _buildIncidentRow(item);
+                      },
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF8FAFC),
+                        border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Hiển thị ${list.isEmpty ? 0 : startIndex + 1} - $endIndex trong tổng số ${list.length} vụ việc (50 dòng / trang)',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              OutlinedButton(
+                                onPressed: safePage > 1
+                                    ? () => setState(() => _currentPage = safePage - 1)
+                                    : null,
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  foregroundColor: const Color(0xFF033877),
+                                  side: BorderSide(
+                                    color: safePage > 1 ? const Color(0xFF033877) : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                                child: const Text('Trang trước'),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                child: Text(
+                                  'Trang $safePage / ${totalPages > 0 ? totalPages : 1}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF033877),
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton(
+                                onPressed: safePage < totalPages
+                                    ? () => setState(() => _currentPage = safePage + 1)
+                                    : null,
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  foregroundColor: const Color(0xFF033877),
+                                  side: BorderSide(
+                                    color: safePage < totalPages ? const Color(0xFF033877) : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                                child: const Text('Trang sau'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
               },
             ),
+          ],
         ],
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Incident Row
+  // Multi-Dimensional Filter Toolbar
   // ---------------------------------------------------------------------------
+  Widget _buildMultiFilterToolbar() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          // 1. Time Range Dropdown
+          _filterDropdown(
+            label: s.isVi ? 'Thời gian' : 'Time',
+            icon: Icons.calendar_today_rounded,
+            value: _selectedTimeRange,
+            items: const [
+              'Tất cả',
+              'Hôm nay',
+              '7 ngày qua',
+              '30 ngày qua',
+              'Học kỳ 1 (T9/2026 - T10/2026)',
+              'Học kỳ 2 (T1/2026 - T8/2026)',
+              'Năm 2025 (T11/2025 - T12/2025)',
+            ],
+            onChanged: (val) => setState(() => _selectedTimeRange = val ?? 'Tất cả'),
+          ),
+
+          // 2. Category Dropdown
+          _filterDropdown(
+            label: s.isVi ? 'Danh mục' : 'Category',
+            icon: Icons.category_rounded,
+            value: _selectedCategory,
+            items: _availableCategories,
+            onChanged: (val) => setState(() => _selectedCategory = val ?? 'Tất cả'),
+          ),
+
+          // 3. Status Dropdown
+          _filterDropdown(
+            label: s.isVi ? 'Trạng thái' : 'Status',
+            icon: Icons.flag_rounded,
+            value: _selectedStatus,
+            items: const ['Tất cả', 'Mới tiếp nhận', 'Đang thụ lý', 'Đã giải quyết'],
+            onChanged: (val) => setState(() => _selectedStatus = val ?? 'Tất cả'),
+          ),
+
+          // 4. Risk Level Dropdown
+          _filterDropdown(
+            label: s.isVi ? 'Mức độ rủi ro' : 'Risk Level',
+            icon: Icons.shield_rounded,
+            value: _selectedRiskLevel,
+            items: const [
+              'Tất cả',
+              'Khẩn cấp (>= 80%)',
+              'Nguy cơ cao (65% - 79%)',
+              'Trung bình (35% - 64%)',
+              'Thấp (< 35%)',
+            ],
+            onChanged: (val) => setState(() => _selectedRiskLevel = val ?? 'Tất cả'),
+          ),
+
+          // 5. Reset Filter Button
+          if (_isFilterActive)
+            OutlinedButton.icon(
+              onPressed: _resetAllFilters,
+              icon: const Icon(Icons.filter_alt_off_rounded, size: 15, color: Color(0xFFE85D26)),
+              label: const Text(
+                'Đặt lại',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFE85D26)),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFFFDBA74)),
+                backgroundColor: const Color(0xFFFFF7ED),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterDropdown({
+    required String label,
+    required IconData icon,
+    required String value,
+    required List<String> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    // Ensure value is in items
+    final safeValue = items.contains(value) ? value : items.first;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: const Color(0xFF033877)),
+          const SizedBox(width: 6),
+          Text(
+            '$label: ',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B)),
+          ),
+          DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: safeValue,
+              isDense: true,
+              style: const TextStyle(
+                color: Color(0xFF0F2942),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+              icon: const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF033877), size: 20),
+              items: items.map((item) {
+                return DropdownMenuItem(
+                  value: item,
+                  child: Text(item, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _formatIncidentTypeVi(String type) {
+    if (type.contains('Bạo lực') ||
+        type.contains('Phá hoại') ||
+        type.contains('Bắt nạt') ||
+        type.contains('Trầm cảm') ||
+        type.contains('Gian lận') ||
+        type.contains('Quấy rối') ||
+        type.contains('Mất an ninh') ||
+        type.contains('Tín hiệu') ||
+        type.contains('cầu cứu') ||
+        type.contains('khẩn cấp')) {
+      return type;
+    }
     final lower = type.toLowerCase().trim();
-    if (lower.contains('physical') || lower.contains('violence')) return 'Bạo lực thể chất';
-    if (lower.contains('cyber')) return 'Bắt nạt trực tuyến';
+    if (lower.contains('physical') || lower.contains('violence')) return 'Bạo lực học đường & Đe dọa thể chất';
+    if (lower.contains('cyber')) return 'Bắt nạt trên mạng & Xúc phạm danh dự';
     if (lower.contains('bullying')) return 'Bắt nạt học đường';
-    if (lower.contains('verbal') || lower.contains('abuse')) return 'Xúc phạm & Đe dọa';
-    if (lower.contains('isolation')) return 'Cô lập & Tẩy chay';
-    if (lower.contains('vandalism')) return 'Phá hoại tài sản';
+    if (lower.contains('verbal') || lower.contains('abuse')) return 'Xúc phạm danh dự & Lăng mạ';
+    if (lower.contains('isolation')) return 'Cô lập & Tẩy chay xã hội';
+    if (lower.contains('vandalism')) return 'Phá hoại tài sản công & Cơ sở vật chất';
     if (lower.contains('theft')) return 'Trộm cắp tài sản';
-    if (lower.contains('cheat')) return 'Gian lận học thuật';
-    if (lower.contains('sos') || lower.contains('emergency')) return 'Khẩn cấp (SOS)';
-    return type.isNotEmpty ? type : 'Vi phạm nội quy';
+    if (lower.contains('cheat')) return 'Gian lận thi cử & Vi phạm học thuật';
+    if (lower.contains('sos') || lower.contains('emergency')) return 'Tín hiệu cầu cứu khẩn cấp (SOS)';
+    return type.isNotEmpty ? type : 'Vi phạm quy chế học đường';
   }
 
   String _formatDescriptionVi(String desc, String type) {
@@ -1054,7 +1576,13 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
     final viDesc = _formatDescriptionVi(item.description, item.incidentType);
 
     return InkWell(
-      onTap: () => _openIncidentDetailDialog(item),
+      onTap: () {
+        if (widget.onSelectCase != null) {
+          widget.onSelectCase!(item.id);
+        } else {
+          _openIncidentDetailDialog(item);
+        }
+      },
       hoverColor: const Color(0xFFF8FAFC),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -1246,7 +1774,11 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
     final diff = DateTime.now().difference(dt);
     if (diff.inMinutes < 60) return '${diff.inMinutes} phút trước';
     if (diff.inHours < 24) return '${diff.inHours} giờ trước';
-    return '${dt.day}/${dt.month}/${dt.year} ${dt.hour}:${dt.minute.toString().padLeft(2, '0')}';
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final h = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '$d/$m/${dt.year} $h:$min';
   }
 
   // ---------------------------------------------------------------------------
@@ -1464,31 +1996,38 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
                                   ),
                                   const SizedBox(height: 12),
 
-                                  // AI 5 component breakdown
+                                  // AI 5 component breakdown with Explainable Evidence
                                   _xaiIndicator(
                                       'T - Độ độc hại / Đe dọa (Toxicity/Threat)',
                                       item.toxicityScore,
-                                      0.35),
+                                      0.35,
+                                      'Mô hình PhoBERT NLP: ${(item.toxicityScore * 100).toStringAsFixed(2)}% xác suất độc hại (${item.toxicityScore <= 0.20 ? "An toàn, chuẩn mực" : item.toxicityScore <= 0.50 ? "Bức xúc nhẹ" : "Cảnh báo công kích/đe dọa"})'),
                                   const SizedBox(height: 6),
                                   _xaiIndicator(
-                                      'S - Cảm xúc tiêu cực (Sentiment Negativity)',
+                                      'S - Mức độ nghiêm trọng (Severity)',
                                       item.sentimentScore,
-                                      0.20),
+                                      0.20,
+                                      'Mô hình Phân loại Nghiêm trọng: ${(item.sentimentScore * 100).toStringAsFixed(2)}% (${item.sentimentScore <= 0.35 ? "Mức thấp, việc học đường thường" : item.sentimentScore <= 0.65 ? "Mức trung bình, cần theo dõi" : "Mức cao, hành vi nghiêm trọng"})'),
                                   const SizedBox(height: 6),
                                   _xaiIndicator(
                                       'K - Từ khóa nguy cơ cao (Keyword Severity)',
                                       item.keywordScore,
-                                      0.15),
+                                      0.15,
+                                      'Đối sánh Từ điển SVPS: ${item.keywordScore == 0.0 ? "Không có từ khóa vi phạm (0.0)" : item.keywordScore <= 0.3 ? "Khớp từ khóa cảnh báo thông thường (${item.keywordScore.toStringAsFixed(2)})" : item.keywordScore <= 0.7 ? "Khớp từ khóa vi phạm nội quy/cô lập (${item.keywordScore.toStringAsFixed(2)})" : "Khớp từ khóa nguy cấp trực tiếp (${item.keywordScore.toStringAsFixed(2)})"}'),
                                   const SizedBox(height: 6),
                                   _xaiIndicator(
                                       'F - Tần suất lặp lại (Frequency)',
                                       item.frequencyScore,
-                                      0.15),
+                                      0.15,
+                                      'Tần suất tại cùng địa điểm: F = min(${(item.frequencyScore / 0.2).round()} × 0.2, 1.0) = ${item.frequencyScore.toStringAsFixed(2)} (${(item.frequencyScore / 0.2).round()} vụ việc trong 30 ngày qua)'),
                                   const SizedBox(height: 6),
                                   _xaiIndicator(
-                                      'H - Tiền sử vi phạm liên quan (History)',
+                                      s.isVi
+                                          ? 'H - Mức độ ảnh hưởng tích lũy (Cumulative Impact)'
+                                          : 'H - Cumulative Victimization Impact',
                                       item.historyScore,
-                                      0.15),
+                                      0.15,
+                                      'Tiền sử vi phạm: ${item.historyScore == 0.0 ? "H = 0.0 (Chưa từng có tiền sử hoặc báo cáo ẩn danh)" : item.historyScore < 1.0 ? "H = min(${(item.historyScore / 0.2).round()} × 0.2, 1.0) = ${item.historyScore.toStringAsFixed(2)} (${(item.historyScore / 0.2).round()} vụ liên quan trước đây)" : "H = 1.0 (MỨC TỐI ĐA: Đã có >= 5 vụ việc trong lịch sử hệ thống)"}'),
                                   const SizedBox(height: 12),
 
                                   // Rationale text
@@ -1691,47 +2230,70 @@ class _TeacherAdminDashboardState extends State<TeacherAdminDashboard> {
     );
   }
 
-  Widget _xaiIndicator(String label, double score, double weight) {
-    return Row(
-      children: [
-        Expanded(
-          flex: 6,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B)),
-          ),
-        ),
-        SizedBox(
-          width: 90,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: score,
-              minHeight: 6,
-              backgroundColor: const Color(0xFFE2E8F0),
-              valueColor: AlwaysStoppedAnimation<Color>(
-                score > 0.8
-                    ? const Color(0xFFEF4444)
-                    : score > 0.5
-                        ? const Color(0xFFF59E0B)
-                        : const Color(0xFF10B981),
+  Widget _xaiIndicator(String label, double score, double weight, String evidence) {
+    final color = score > 0.8
+        ? const Color(0xFFEF4444)
+        : score > 0.5
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFF10B981);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                flex: 6,
+                child: Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                ),
               ),
+              SizedBox(
+                width: 90,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: score,
+                    minHeight: 6,
+                    backgroundColor: const Color(0xFFE2E8F0),
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 52,
+                child: Text(
+                  score.toStringAsFixed(4),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF033877),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '🔍 Minh chứng: $evidence',
+            style: TextStyle(
+              fontSize: 11,
+              color: score > 0.65 ? const Color(0xFFDC2626) : const Color(0xFF475569),
+              fontStyle: FontStyle.italic,
             ),
           ),
-        ),
-        const SizedBox(width: 10),
-        SizedBox(
-          width: 46,
-          child: Text(
-            score.toStringAsFixed(2),
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF033877),
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

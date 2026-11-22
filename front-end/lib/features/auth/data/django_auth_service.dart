@@ -36,7 +36,7 @@ class DjangoAuthService implements AuthService {
             _ => AuthRole.student,
           },
           department: data['department'] as String?,
-          studentClass: data['studentClass'] as String?,
+          assignedClass: (data['assignedClass'] ?? data['studentClass']) as String?,
           accessToken: data['accessToken'] as String?,
           refreshToken: data['refreshToken'] as String?,
         );
