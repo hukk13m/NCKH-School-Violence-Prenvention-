@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from users.models import User
 from .models import Case, Evidence
+from ai_engine.tasks import schedule_analysis
 
 def _parse_coordinate(value, minimum, maximum):
     """Return a valid float coordinate, or None when missing/invalid."""
@@ -103,6 +104,9 @@ def create_case_api(request):
                 'file_type': evidence.file_type,
                 'file_url': file_url_str
             })
+
+        # AI chạy nền sau khi commit; app nhận kết quả qua GET /api/ai/cases/<id>/
+        schedule_analysis(case.id)
 
         return JsonResponse({
             'status': 'success',

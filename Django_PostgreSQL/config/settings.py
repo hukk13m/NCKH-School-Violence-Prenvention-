@@ -137,6 +137,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'users.User'
 
+# AI engine
+AI_MODEL_DIR = BASE_DIR / 'ml_models'
+AI_AUTO_ANALYZE = True      # phân tích ngay khi có phản ánh mới
+AI_ANALYZE_ASYNC = True     # chạy trong thread nền để không chặn API
+AI_USE_SENTIMENT = True     # PhoBERT sentiment (cần torch + transformers)
+
 # Flutter web uses a different localhost port when the dev server restarts.
 CORS_ALLOW_ALL_ORIGINS = True
 
