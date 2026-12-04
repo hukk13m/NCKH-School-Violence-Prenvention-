@@ -13,6 +13,12 @@ class Case(models.Model):
     solution = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=50, default='New')
+    # Đối tượng liên quan - dùng để tính F (tần suất) và H (lịch sử) của RiskScore.
+    # Người gửi có thể chỉ là người chứng kiến nên nạn nhân được lưu riêng.
+    victim = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='victim_cases')
+    accused = models.ManyToManyField(User, blank=True, related_name='accused_cases')
+    # Khi người gửi không chọn được tài khoản (chỉ biết tên/biệt danh)
+    accused_description = models.CharField(max_length=255, blank=True, default='')
     class Meta:
         verbose_name_plural = "​​Cases"
     def __str__(self): return f"Case #{self.id}"

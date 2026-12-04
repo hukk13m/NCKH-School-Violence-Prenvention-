@@ -139,6 +139,7 @@ AUTH_USER_MODEL = 'users.User'
 
 # AI engine
 AI_MODEL_DIR = BASE_DIR / 'ml_models'
+AI_SEVERITY_MODEL = 'severity_model_v2.pkl'  # train bằng ai_research/train_baselines.py --export
 AI_AUTO_ANALYZE = True      # phân tích ngay khi có phản ánh mới
 AI_ANALYZE_ASYNC = True     # chạy trong thread nền để không chặn API
 AI_USE_SENTIMENT = True     # PhoBERT sentiment (cần torch + transformers)

@@ -25,25 +25,47 @@ def case_text(case: Case) -> str:
     return "\n".join(p for p in parts if p.strip())
 
 
-def count_frequency_history(case: Case):
+def _related_cases(case: Case):
     """
-    PROXY cho F và H khi Case chưa có trường 'đối tượng bị phản ánh' (sẽ thêm ở giai đoạn 2).
-    Phạm vi liên quan = các case cùng lớp của người gửi; nếu ẩn danh/không có lớp thì
-    cùng địa điểm. Bản trước đếm theo người gửi, khiến nạn nhân báo nhiều lần bị tính là
-    "có lịch sử vi phạm".
-      frequency_count: số case liên quan trong 7 ngày gần nhất (tính cả case này)
-      history_count:   số case liên quan trước cửa sổ 7 ngày
+    Tập case "liên quan" dùng cho F và H:
+      1. Ưu tiên đối tượng cụ thể: cùng người bị phản ánh (accused) hoặc cùng nạn nhân (victim).
+      2. Nếu phản ánh không ghi đối tượng: PROXY theo lớp của người gửi, rồi theo địa điểm
+         (kèm cùng loại vụ việc).
+    Trả về (queryset, basis) với basis in {"subject", "class", "location", None}.
     """
+    from django.db.models import Q
+
+    accused_ids = list(case.accused.values_list("id", flat=True)) if case.pk else []
+    cond = Q()
+    if accused_ids:
+        cond |= Q(accused__in=accused_ids)
+    if case.victim_id:
+        cond |= Q(victim_id=case.victim_id)
+    if cond:
+        return Case.objects.filter(cond).distinct(), "subject"
+
     reporter = case.reporter
     if reporter is not None and reporter.student_class_id:
-        related = Case.objects.filter(reporter__student_class_id=reporter.student_class_id)
+        related, basis = Case.objects.filter(reporter__student_class_id=reporter.student_class_id), "class"
     elif case.location and case.location.strip():
-        related = Case.objects.filter(location__iexact=case.location.strip())
+        related, basis = Case.objects.filter(location__iexact=case.location.strip()), "location"
     else:
-        return 1, 0
-    related = related.filter(created_at__lte=case.created_at)
+        return None, None
     if case.incident_type:
         related = related.filter(incident_type=case.incident_type)
+    return related, basis
+
+
+def count_frequency_history(case: Case):
+    """
+      frequency_count: số case liên quan trong 7 ngày gần nhất (tính cả case này, tối thiểu 1)
+      history_count:   số case liên quan trước cửa sổ 7 ngày
+    (Bản đầu đếm theo người gửi, khiến nạn nhân báo nhiều lần bị tính là "có lịch sử vi phạm".)
+    """
+    related, _ = _related_cases(case)
+    if related is None:
+        return 1, 0
+    related = related.filter(created_at__lte=case.created_at)
     window_start = case.created_at - timedelta(days=FREQ_WINDOW_DAYS)
     freq = related.filter(created_at__gte=window_start).count()
     hist = related.filter(created_at__lt=window_start).count()

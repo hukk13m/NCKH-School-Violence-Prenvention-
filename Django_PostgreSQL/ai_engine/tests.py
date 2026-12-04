@@ -198,3 +198,77 @@ class PipelineTests(TestCase):
         self.assertEqual(resp.json()["risk_level"], "urgent")
         self.assertEqual(self.client.post("/api/ai/analyze/", data="{}",
                                           content_type="application/json").status_code, 400)
+
+
+# ---------------------------------------------------------------- giai đoạn 2
+@override_settings(AI_AUTO_ANALYZE=True, AI_ANALYZE_ASYNC=False)
+class SubjectBasedContextTests(TestCase):
+    """F/H tính theo người bị phản ánh / nạn nhân, không theo người gửi."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.bully = User.objects.create(username="bully")
+        cls.victim = User.objects.create(username="victim")
+        cls.witness = User.objects.create(username="witness")
+        cls.other = User.objects.create(username="other")
+
+    def make(self, days_ago=0, accused=(), victim=None, reporter=None):
+        c = Case.objects.create(description="x", reporter=reporter, victim=victim)
+        c.accused.set(accused)
+        if days_ago:
+            Case.objects.filter(pk=c.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+            c.refresh_from_db()
+        return c
+
+    def test_counts_by_accused_and_victim(self):
+        self.make(days_ago=30, accused=[self.bully])               # lịch sử của kẻ bắt nạt
+        self.make(days_ago=2, victim=self.victim)                  # cùng nạn nhân trong tuần
+        self.make(days_ago=1, accused=[self.other])                # không liên quan
+        case = self.make(accused=[self.bully], victim=self.victim, reporter=self.witness)
+        self.assertEqual(count_frequency_history(case), (2, 1))
+
+    def test_reporting_many_times_does_not_create_history_for_reporter(self):
+        for d in (20, 15, 10):
+            self.make(days_ago=d, reporter=self.victim, accused=[self.other])
+        case = self.make(reporter=self.victim, accused=[self.bully])
+        self.assertEqual(count_frequency_history(case), (1, 0))
+
+    def test_create_api_accepts_subjects(self):
+        set_engine(AnalysisEngine(FakeSeverity(), FakeSentiment()))
+        self.addCleanup(set_engine, None)
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post("/api/cases/create/", data=json.dumps({
+                "description": "nó đánh em", "victim_id": self.victim.id,
+                "accused_ids": [self.bully.id, "abc"], "accused_description": "Tuấn 10A2",
+            }), content_type="application/json")
+        self.assertEqual(resp.status_code, 201)
+        case = Case.objects.get(pk=resp.json()["case"]["id"])
+        self.assertEqual(case.victim, self.victim)
+        self.assertEqual(list(case.accused.all()), [self.bully])
+        self.assertEqual(case.accused_description, "Tuấn 10A2")
+
+
+class TrainedModelTests(SimpleTestCase):
+    """Kiểm tra model v2 thật (bỏ qua nếu chưa train)."""
+
+    def setUp(self):
+        from pathlib import Path
+        from django.conf import settings
+        path = Path(settings.AI_MODEL_DIR) / "severity_model_v2.pkl"
+        if not path.exists():
+            self.skipTest("chưa có severity_model_v2.pkl")
+        from .services.scorers import SeverityClassifier
+        self.clf = SeverityClassifier(str(settings.AI_MODEL_DIR))
+
+    def test_v2_bundle_has_8_labels_and_valid_scores(self):
+        from .services.labels import LABEL_CODES
+        pred = self.clf.predict(normalize("tao sẽ đánh mày sau giờ học"))
+        self.assertEqual(set(pred.probs), set(LABEL_CODES))
+        self.assertAlmostEqual(sum(pred.probs.values()), 1.0, places=3)
+        self.assertTrue(0.0 <= pred.toxic_score <= 1.0)
+        self.assertTrue(pred.display)
+
+    def test_harmful_scores_higher_than_normal(self):
+        bad = self.clf.predict(normalize("em không muốn sống nữa")).toxic_score
+        ok = self.clf.predict(normalize("mai lớp mình kiểm tra toán")).toxic_score
+        self.assertGreater(bad, ok)

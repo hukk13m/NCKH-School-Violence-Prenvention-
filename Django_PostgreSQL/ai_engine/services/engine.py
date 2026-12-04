@@ -66,7 +66,7 @@ class AnalysisEngine:
             label=sev.label,
             label_confidence=sev.confidence,
             label_probs=sev.probs,
-            explanation=risk.explain(parts, decision, kw, sev.label),
+            explanation=risk.explain(parts, decision, kw, sev.display or sev.label),
             recommendation=risk.ACTIONS[decision.level],
             model_version=self.version,
         )
@@ -87,7 +87,8 @@ def get_engine(model_dir_override=None) -> AnalysisEngine:
         with _lock:
             if _engine is None:
                 _engine = AnalysisEngine(
-                    SeverityClassifier(str(model_dir_override or model_dir())),
+                    SeverityClassifier(str(model_dir_override or model_dir()),
+                                       getattr(settings, "AI_SEVERITY_MODEL", "severity_model_v2.pkl")),
                     load_sentiment() if getattr(settings, "AI_USE_SENTIMENT", True) else None,
                 )
     return _engine

@@ -1,7 +1,8 @@
 """
 Các mô hình tính T và S. Mỗi scorer load một lần và có `version` để ghi vào ModelAudit.
 
-  T (Toxicity/Threat)    : classifier mức độ nghiêm trọng (TF-IDF + LogisticRegression),
+  T (Toxicity/Threat)    : classifier nội dung 8 nhãn (ai_research/train_baselines.py,
+                           file ml_models/severity_model_v2.pkl; thiếu thì dùng v1 4 nhãn),
                            T = kỳ vọng trọng số nghiêm trọng theo xác suất các lớp.
   S (Sentiment negativity): PhoBERT sentiment, S = P(NEG).
 
@@ -23,18 +24,24 @@ class SeverityPrediction:
     label: str
     confidence: float
     probs: dict
+    display: str = ""
 
 
 class SeverityClassifier:
-    def __init__(self, model_dir: str):
+    def __init__(self, model_dir: str, filename: str = "severity_model_v2.pkl"):
         import joblib
 
-        bundle = joblib.load(os.path.join(model_dir, "severity_model.pkl"))
+        path = os.path.join(model_dir, filename)
+        if not os.path.exists(path):  # chưa train v2 -> dùng model cũ
+            path = os.path.join(model_dir, "severity_model.pkl")
+        bundle = joblib.load(path)
         self.vectorizer = bundle["vectorizer"]
         self.model = bundle["model"]
         self.label_map = bundle["label_map"]
         self.weights = bundle["severity_weights"]
         self.version = bundle.get("version", "severity-unknown")
+        # v2: label_map là mã nhãn (labels.py); v1: label_map đã là tên tiếng Việt
+        self.label_display = bundle.get("label_display", {})
 
     def predict(self, text: str) -> SeverityPrediction:
         proba = self.model.predict_proba(self.vectorizer.transform([text]))[0]
@@ -42,9 +49,10 @@ class SeverityClassifier:
         best = int(proba.argmax())
         return SeverityPrediction(
             toxic_score=float(sum(p * self.weights[c] for c, p in zip(classes, proba))),
-            label=self.label_map[classes[best]],
+            label=self.label_map[classes[best]],  # mã nhãn, hiển thị qua label_display
             confidence=float(proba[best]),
             probs={self.label_map[c]: round(float(p), 4) for c, p in zip(classes, proba)},
+            display=self.label_display.get(self.label_map[classes[best]], self.label_map[classes[best]]),
         )
 
 

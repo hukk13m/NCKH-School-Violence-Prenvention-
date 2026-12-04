@@ -13,6 +13,7 @@ from cases.models import Case
 from .models import AIResult
 from .services.engine import get_engine
 from .services.pipeline import analyze_case
+from .services.labels import display as label_display
 from .services.risk import LEVEL_VI
 
 MAX_TEXT_LEN = 5000
@@ -29,6 +30,7 @@ def serialize_result(r: AIResult) -> dict:
             "F": r.frequency_score, "H": r.history_score,
         },
         "predicted_label": r.predicted_label,
+        "predicted_label_display": label_display(r.predicted_label),
         "label_confidence": r.label_confidence,
         "label_probs": r.label_probs,
         "highlights": r.highlights,
@@ -95,6 +97,7 @@ def analyze_text_api(request):
         "score_level": out.decision.score_level,
         "components": out.parts,
         "predicted_label": out.label,
+        "predicted_label_display": label_display(out.label),
         "label_confidence": out.label_confidence,
         "label_probs": out.label_probs,
         "highlights": out.kw.highlights,

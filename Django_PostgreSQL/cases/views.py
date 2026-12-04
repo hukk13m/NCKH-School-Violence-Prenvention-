@@ -17,6 +17,22 @@ def _parse_coordinate(value, minimum, maximum):
         return None
     return result
 
+def _parse_id_list(value):
+    """Nhận [1, 2], "1,2" hoặc ["1", "2"] -> [1, 2]; bỏ qua giá trị không hợp lệ."""
+    if value in (None, ''):
+        return []
+    if not isinstance(value, (list, tuple)):
+        value = [value]
+    ids = []
+    for item in value:
+        for v in str(item).split(','):
+            try:
+                ids.append(int(v.strip()))
+            except (TypeError, ValueError):
+                continue
+    return ids
+
+
 @csrf_exempt
 def create_case_api(request):
     if request.method != 'POST':
@@ -32,6 +48,9 @@ def create_case_api(request):
             incident_type = request.POST.get('incident_type', 'General').strip()
             priority = request.POST.get('priority', 'Normal').strip()
             user_id = request.POST.get('user_id', None)
+            victim_id = request.POST.get('victim_id') or None
+            accused_ids = _parse_id_list(request.POST.getlist('accused_ids') or request.POST.get('accused_ids'))
+            accused_description = request.POST.get('accused_description', '').strip()
         else:
             try:
                 data = json.loads(request.body)
@@ -45,6 +64,9 @@ def create_case_api(request):
             incident_type = data.get('incident_type', 'General').strip()
             priority = data.get('priority', 'Normal').strip()
             user_id = data.get('user_id', None)
+            victim_id = data.get('victim_id') or None
+            accused_ids = _parse_id_list(data.get('accused_ids'))
+            accused_description = str(data.get('accused_description', '') or '').strip()
 
         if not description:
             return JsonResponse({'error': 'Vui lòng nhập nội dung báo cáo'}, status=400)
@@ -65,8 +87,12 @@ def create_case_api(request):
             latitude=latitude,
             longitude=longitude,
             description=description,
-            status='New'
+            status='New',
+            victim=User.objects.filter(id=_parse_id_list(victim_id)[0]).first() if _parse_id_list(victim_id) else None,
+            accused_description=accused_description[:255],
         )
+        if accused_ids:
+            case.accused.set(User.objects.filter(id__in=accused_ids))
 
         uploaded_files = request.FILES.getlist('files')
         if not uploaded_files:
