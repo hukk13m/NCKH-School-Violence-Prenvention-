@@ -1,3 +1,5 @@
 # Dữ liệu gốc tải về (ViHSD...) - không phân phối lại, tải bằng download_vihsd.py
 data/raw/
 __pycache__/
+# Phần ViHSD đã xử lý cũng là dữ liệu gốc
+data/processed/vihsd.csv

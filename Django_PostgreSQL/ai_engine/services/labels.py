@@ -28,3 +28,26 @@ DANGEROUS = {"threat", "self_harm"}
 
 def display(label: str) -> str:
     return LABEL_DISPLAY.get(label, label)
+
+
+DANGEROUS_IDS = [LABEL_TO_ID[c] for c in LABEL_CODES if c in DANGEROUS]
+
+
+def decide_ids(proba, danger_threshold=None):
+    """
+    Quyết định nhãn có tính chi phí bỏ sót: nếu tổng xác suất các nhãn nguy hiểm
+    (đe dọa + tự hại) >= danger_threshold thì chọn nhãn nguy hiểm có xác suất lớn nhất,
+    kể cả khi nó không phải argmax. danger_threshold=None -> argmax thông thường.
+    proba: mảng (n, 8) theo thứ tự LABEL_CODES.
+    """
+    import numpy as np
+
+    proba = np.asarray(proba)
+    pred = proba.argmax(axis=1)
+    if danger_threshold is None:
+        return pred
+    dang = np.array(DANGEROUS_IDS)
+    p_dang = proba[:, dang]
+    flag = (p_dang.sum(axis=1) >= danger_threshold) & ~np.isin(pred, dang)
+    pred[flag] = dang[p_dang[flag].argmax(axis=1)]
+    return pred

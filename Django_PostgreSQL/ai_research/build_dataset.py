@@ -5,8 +5,9 @@ Tạo bộ dữ liệu 8 nhãn: dữ liệu mô phỏng + (tùy chọn) ViHSD.
     venv/bin/python ai_research/build_dataset.py                 # mặc định 600 câu/nhãn
     venv/bin/python ai_research/build_dataset.py --per-label 1000 --seed 7
 
-Kết quả: ai_research/data/processed/dataset.csv
-    cột: id, text, label, source, template_id, split
+Kết quả (cột: id, text, label, source, template_id, split):
+    ai_research/data/processed/synthetic.csv   - dữ liệu mô phỏng (commit lên repo)
+    ai_research/data/processed/vihsd.csv       - phần ViHSD (gitignore: không phân phối lại dữ liệu gốc)
 
 Chia train/dev/test THEO HỌ MẪU (template_id) để tránh rò rỉ: câu trong test được
 sinh từ khung câu mô hình chưa thấy khi train.
@@ -31,7 +32,18 @@ from ai_engine.services.preprocess import strip_accents  # noqa: E402
 from synthetic_templates import PREFIXES, SLOTS, TEMPLATES  # noqa: E402
 
 RAW_VIHSD = HERE / "data" / "raw" / "vihsd"
-OUT = HERE / "data" / "processed" / "dataset.csv"
+PROCESSED = HERE / "data" / "processed"
+OUT_SYNTHETIC = PROCESSED / "synthetic.csv"
+OUT_VIHSD = PROCESSED / "vihsd.csv"
+FIELDS = ["id", "text", "label", "source", "template_id", "split"]
+
+
+def write_csv(path, rows, start_id=0):
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
+        w.writeheader()
+        for i, r in enumerate(rows):
+            w.writerow({"id": start_id + i, **r})
 
 TEEN = [("không", ["k", "ko", "hok", "kh"]), ("được", ["dc", "đc"]), ("mày", ["m", "mài"]),
         ("gì", ["j", "gì"]), ("với", ["vs"]), ("rồi", ["r", "ròi"]), ("biết", ["bít", "bik"]),
@@ -134,16 +146,19 @@ def main():
                     help="Giới hạn số câu ViHSD mỗi nhãn ở tập train (tránh lấn át dữ liệu học đường)")
     args = ap.parse_args()
 
-    rows = build_synthetic(args.per_label, args.seed) + load_vihsd(args.vihsd_max_per_label, args.seed)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with OUT.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["id", "text", "label", "source", "template_id", "split"])
-        w.writeheader()
-        for i, r in enumerate(rows):
-            w.writerow({"id": i, **r})
+    synthetic = build_synthetic(args.per_label, args.seed)
+    vihsd = load_vihsd(args.vihsd_max_per_label, args.seed)
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    write_csv(OUT_SYNTHETIC, synthetic)
+    if vihsd:
+        write_csv(OUT_VIHSD, vihsd, start_id=len(synthetic))
+    elif OUT_VIHSD.exists():
+        OUT_VIHSD.unlink()
+    rows = synthetic + vihsd
 
     counts = Counter((r["split"], r["source"], r["label"]) for r in rows)
-    print(f"Đã ghi {len(rows)} dòng vào {OUT.relative_to(HERE.parent)}")
+    print(f"Đã ghi {len(synthetic)} câu mô phỏng vào {OUT_SYNTHETIC.relative_to(HERE.parent)}"
+          + (f" và {len(vihsd)} câu ViHSD vào {OUT_VIHSD.relative_to(HERE.parent)}" if vihsd else ""))
     for split in ("train", "dev", "test"):
         line = ", ".join(f"{lab}={sum(v for (s, _, l), v in counts.items() if s == split and l == lab)}"
                          for lab in LABEL_CODES)

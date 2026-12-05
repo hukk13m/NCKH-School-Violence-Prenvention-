@@ -13,6 +13,8 @@ import logging
 import os
 from dataclasses import dataclass
 
+from .labels import DANGEROUS
+
 logger = logging.getLogger(__name__)
 
 PHOBERT_NAME = "wonrax/phobert-base-vietnamese-sentiment"
@@ -25,6 +27,8 @@ class SeverityPrediction:
     confidence: float
     probs: dict
     display: str = ""
+    danger_prob: float = 0.0       # P(đe dọa) + P(tự hại)
+    danger_flag: bool = False      # danger_prob >= ngưỡng τ chọn khi train
 
 
 class SeverityClassifier:
@@ -42,17 +46,23 @@ class SeverityClassifier:
         self.version = bundle.get("version", "severity-unknown")
         # v2: label_map là mã nhãn (labels.py); v1: label_map đã là tên tiếng Việt
         self.label_display = bundle.get("label_display", {})
+        # τ chọn trên dev để giảm bỏ sót ca đe dọa/tự hại (chỉ có ở bundle v2 mới)
+        self.danger_threshold = bundle.get("danger_threshold")
 
     def predict(self, text: str) -> SeverityPrediction:
         proba = self.model.predict_proba(self.vectorizer.transform([text]))[0]
         classes = [int(c) for c in self.model.classes_]
         best = int(proba.argmax())
+        danger_prob = float(sum(p for c, p in zip(classes, proba)
+                                if self.label_map[c] in DANGEROUS))
         return SeverityPrediction(
             toxic_score=float(sum(p * self.weights[c] for c, p in zip(classes, proba))),
             label=self.label_map[classes[best]],  # mã nhãn, hiển thị qua label_display
             confidence=float(proba[best]),
             probs={self.label_map[c]: round(float(p), 4) for c, p in zip(classes, proba)},
             display=self.label_display.get(self.label_map[classes[best]], self.label_map[classes[best]]),
+            danger_prob=danger_prob,
+            danger_flag=self.danger_threshold is not None and danger_prob >= self.danger_threshold,
         )
 
 

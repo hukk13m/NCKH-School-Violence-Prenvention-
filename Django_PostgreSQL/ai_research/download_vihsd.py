@@ -5,7 +5,7 @@ Repo uitnlp/vihsd bị "gated": cần
   1. Đăng nhập https://huggingface.co và bấm đồng ý điều khoản tại
      https://huggingface.co/datasets/uitnlp/vihsd
   2. Tạo access token (quyền Read) và đăng nhập trên máy:
-         venv/bin/huggingface-cli login      (hoặc: export HF_TOKEN=...)
+         venv/bin/hf auth login      (hoặc: export HF_TOKEN=...)
   3. Chạy: venv/bin/python ai_research/download_vihsd.py
 
 Dữ liệu tải về nằm trong ai_research/data/raw/vihsd/ (đã gitignore - không commit lại dữ liệu gốc).

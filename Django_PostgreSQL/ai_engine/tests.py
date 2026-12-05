@@ -89,6 +89,25 @@ class RiskTests(SimpleTestCase):
         high = {"T": 1, "S": 1, "K": 1, "F": 1, "H": 1}
         self.assertEqual(risk.decide(high, priority="Low").level, "urgent")
 
+    def test_model_danger_flag_only_guarantees_medium(self):
+        low = {"T": 0.1, "S": 0.1, "K": 0.0, "F": 0.2, "H": 0.0}
+        d = risk.decide(low, model_danger=True)
+        self.assertEqual((d.score_level, d.level), ("low", "medium"))
+        self.assertIn("Mô hình nghi ngờ", d.override_reasons[0])
+        high = {"T": 1, "S": 1, "K": 1, "F": 1, "H": 1}
+        self.assertEqual(risk.decide(high, model_danger=True).level, "urgent")
+
+
+class DangerDecisionTests(SimpleTestCase):
+    def test_decide_ids_switches_to_dangerous_label_above_threshold(self):
+        import numpy as np
+        from .services.labels import LABEL_TO_ID, decide_ids
+        p = np.zeros((2, 8))
+        p[0, LABEL_TO_ID["normal"]], p[0, LABEL_TO_ID["self_harm"]] = 0.8, 0.2
+        p[1, LABEL_TO_ID["insult"]], p[1, LABEL_TO_ID["threat"]] = 0.95, 0.05
+        self.assertEqual(list(decide_ids(p)), [LABEL_TO_ID["normal"], LABEL_TO_ID["insult"]])
+        self.assertEqual(list(decide_ids(p, 0.15)), [LABEL_TO_ID["self_harm"], LABEL_TO_ID["insult"]])
+
 
 # ---------------------------------------------------------------- integration
 class FakeSeverity:

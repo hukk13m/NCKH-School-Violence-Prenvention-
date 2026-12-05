@@ -25,10 +25,13 @@ def expected_calibration_error(y_true, proba, n_bins=10):
     return float(ece)
 
 
-def evaluate(y_true, proba) -> dict:
-    """y_true: mảng id nhãn; proba: (n, 8) xác suất theo thứ tự LABEL_CODES."""
+def evaluate(y_true, proba, pred=None) -> dict:
+    """
+    y_true: mảng id nhãn; proba: (n, 8) xác suất theo thứ tự LABEL_CODES.
+    pred: nhãn dự đoán (mặc định argmax; truyền vào khi dùng ngưỡng nguy hiểm).
+    """
     y_true = np.asarray(y_true)
-    pred = proba.argmax(axis=1)
+    pred = proba.argmax(axis=1) if pred is None else np.asarray(pred)
     k = len(LABEL_CODES)
     labels = list(range(k))
     present = sorted(set(y_true))
@@ -48,7 +51,10 @@ def evaluate(y_true, proba) -> dict:
     dang_ids = [LABEL_CODES.index(c) for c in DANGEROUS]
     is_dang = np.isin(y_true, dang_ids)
     pred_dang = np.isin(pred, dang_ids)
-    fnr_dangerous = float((is_dang & ~pred_dang).sum() / max(is_dang.sum(), 1))
+    # nan khi tập không có ca nguy hiểm (ví dụ ViHSD) - tránh báo 0.0 gây hiểu nhầm
+    fnr_dangerous = float((is_dang & ~pred_dang).sum() / is_dang.sum()) if is_dang.any() else float("nan")
+    # Báo động nhầm: ca KHÔNG nguy hiểm bị dự đoán thành nguy hiểm
+    fpr_dangerous = float((~is_dang & pred_dang).sum() / max((~is_dang).sum(), 1))
 
     # Nhị phân có hại / bình thường dựa trên T = kỳ vọng severity (đúng cách engine dùng)
     t_score = proba @ SEV
@@ -65,7 +71,9 @@ def evaluate(y_true, proba) -> dict:
         "macro_auroc": auroc,
         "macro_auprc": auprc,
         "fnr_dangerous": fnr_dangerous,
-        "fnr_per_dangerous_class": {c: float(1 - per_class[c]["recall"]) for c in sorted(DANGEROUS)},
+        "fpr_dangerous": fpr_dangerous,
+        "fnr_per_dangerous_class": {c: (float(1 - per_class[c]["recall"]) if per_class[c]["support"] else float("nan"))
+                                    for c in sorted(DANGEROUS)},
         "ece": expected_calibration_error(y_true, proba),
         "harmful_auroc_T": harmful_auroc,
         "per_class": per_class,

@@ -57,7 +57,8 @@ class AnalysisEngine:
             parts["S"] = self.sentiment.negativity(norm)
         parts = {k: round(float(v), 4) for k, v in parts.items()}
 
-        decision = risk.decide(parts, is_sos=is_sos, priority=priority, kw=kw)
+        decision = risk.decide(parts, is_sos=is_sos, priority=priority, kw=kw,
+                               model_danger=getattr(sev, "danger_flag", False))
         return AnalysisOutput(
             normalized_text=norm,
             parts=parts,

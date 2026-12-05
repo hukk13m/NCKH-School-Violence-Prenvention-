@@ -51,7 +51,7 @@ class RiskDecision:
     override_reasons: list = field(default_factory=list)
 
 
-def decide(parts: dict, *, is_sos=False, priority="", kw=None) -> RiskDecision:
+def decide(parts: dict, *, is_sos=False, priority="", kw=None, model_danger=False) -> RiskDecision:
     """
     Điểm số luôn giữ nguyên công thức; luật chỉ nâng MỨC cảnh báo (không bao giờ hạ),
     để không bỏ sót ca nguy hiểm khi mô hình đánh giá thấp (ưu tiên giảm False Negative).
@@ -79,6 +79,10 @@ def decide(parts: dict, *, is_sos=False, priority="", kw=None) -> RiskDecision:
             h["weight"] >= 0.85 for h in kw.highlights if h["category"] == "privacy"
         ):
             floor("high", "Đe dọa phát tán thông tin riêng tư")
+    if model_danger:
+        # Cờ có tỷ lệ báo nhầm cao (~30% ca có hại khác) nên chỉ bảo đảm có giáo viên xem,
+        # không tự đẩy lên mức Cao - xem ai_research/README.md.
+        floor("medium", "Mô hình nghi ngờ đe dọa/tự hại, cần giáo viên xem xét")
     p = (priority or "").strip().lower()
     if p in PRIORITY_FLOOR:
         floor(PRIORITY_FLOOR[p], f"Người gửi chọn mức khẩn cấp '{priority}'")
