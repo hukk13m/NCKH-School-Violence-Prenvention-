@@ -1,16 +1,31 @@
 import 'package:flutter/material.dart';
 
+import 'core/network/api_session.dart';
 import 'features/auth/presentation/auth_screen.dart';
 import 'features/dashboard/presentation/dashboard_screen.dart';
 import 'features/dashboard/presentation/teacher_dashboard_screen.dart';
 
-void main() => runApp(const MyApp());
+final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
+void main() {
+  // Token hết hạn / bị thu hồi -> báo và quay về màn đăng nhập
+  ApiSession.instance.onSessionExpired = () {
+    final nav = _navigatorKey.currentState;
+    if (nav == null) return;
+    ScaffoldMessenger.maybeOf(nav.context)?.showSnackBar(
+      const SnackBar(content: Text('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.')),
+    );
+    nav.pushNamedAndRemoveUntil('/auth', (_) => false);
+  };
+  runApp(const MyApp());
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: _navigatorKey,
     title: 'School Violation Detector',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(

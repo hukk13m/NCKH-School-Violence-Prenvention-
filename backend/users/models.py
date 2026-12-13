@@ -33,6 +33,25 @@ class User(AbstractUser):
     def student_class(self, val):
         self.assigned_class = val
     status = models.CharField(max_length=20, default='active')
+
+    # Vai trò dùng cho phân quyền API: admin | teacher | student
+    ADMIN, TEACHER, STUDENT = 'admin', 'teacher', 'student'
+    _STAFF_ROLE_KEYWORDS = ('teacher', 'giảng viên', 'cố vấn', 'counselor', 'student affairs', 'ctsv')
+
+    @property
+    def app_role(self) -> str:
+        name = (self.role.role_name if self.role else '').lower()
+        if self.is_superuser or self.is_staff or 'admin' in name or 'quản trị' in name:
+            return self.ADMIN
+        if any(k in name for k in self._STAFF_ROLE_KEYWORDS):
+            return self.TEACHER
+        return self.STUDENT
+
+    @property
+    def is_case_handler(self) -> bool:
+        """Cán bộ / giáo viên / admin: được xử lý (đổi trạng thái) vụ việc."""
+        return self.app_role in (self.ADMIN, self.TEACHER)
+
     class Meta:
         verbose_name_plural = "​​​Users"
     def __str__(self): return self.full_name or self.username

@@ -1,0 +1,84 @@
+== legacy: 48 câu ...
+D:\UEL\Research\ViolationDetection\Django_PostgreSQL\svps_model_pack\venv\lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator TfidfTransformer from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+D:\UEL\Research\ViolationDetection\Django_PostgreSQL\svps_model_pack\venv\lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator TfidfVectorizer from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+D:\UEL\Research\ViolationDetection\Django_PostgreSQL\svps_model_pack\venv\lib\site-packages\sklearn\base.py:442: InconsistentVersionWarning: Trying to unpickle estimator LogisticRegression from version 1.8.0 when using version 1.7.2. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+  warnings.warn(
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 11449.73it/s]
+== local: 48 câu ...
+Loading weights:   0%|          | 0/311 [00:00<?, ?it/s]Loading weights:   1%|          | 2/311 [00:00<00:27, 11.09it/s]Loading weights:   7%|▋         | 22/311 [00:00<00:03, 90.35it/s]Loading weights:  11%|█         | 34/311 [00:00<00:03, 83.93it/s]Loading weights:  14%|█▍        | 45/311 [00:00<00:03, 87.90it/s]Loading weights:  18%|█▊        | 57/311 [00:00<00:02, 91.83it/s]Loading weights:  22%|██▏       | 67/311 [00:00<00:02, 89.64it/s]Loading weights:  25%|██▌       | 78/311 [00:00<00:02, 93.76it/s]Loading weights:  28%|██▊       | 88/311 [00:01<00:02, 94.67it/s]Loading weights:  32%|███▏      | 98/311 [00:01<00:02, 87.73it/s]Loading weights:  34%|███▍      | 107/311 [00:01<00:02, 87.25it/s]Loading weights:  37%|███▋      | 116/311 [00:01<00:02, 83.24it/s]Loading weights:  41%|████      | 126/311 [00:01<00:02, 84.49it/s]Loading weights:  43%|████▎     | 135/311 [00:01<00:02, 85.37it/s]Loading weights:  46%|████▋     | 144/311 [00:01<00:02, 81.71it/s]Loading weights:  49%|████▉     | 153/311 [00:01<00:02, 78.07it/s]Loading weights:  52%|█████▏    | 161/311 [00:01<00:02, 69.94it/s]Loading weights:  54%|█████▍    | 169/311 [00:02<00:02, 66.84it/s]Loading weights:  57%|█████▋    | 177/311 [00:02<00:02, 59.53it/s]Loading weights:  59%|█████▉    | 185/311 [00:02<00:02, 48.85it/s]Loading weights:  62%|██████▏   | 193/311 [00:02<00:02, 49.21it/s]Loading weights:  65%|██████▍   | 201/311 [00:02<00:02, 54.61it/s]Loading weights:  68%|██████▊   | 210/311 [00:02<00:01, 59.93it/s]Loading weights:  70%|██████▉   | 217/311 [00:03<00:01, 60.26it/s]Loading weights:  72%|███████▏  | 224/311 [00:03<00:01, 56.64it/s]Loading weights:  74%|███████▍  | 230/311 [00:03<00:01, 53.95it/s]Loading weights:  76%|███████▌  | 236/311 [00:03<00:01, 53.37it/s]Loading weights:  78%|███████▊  | 244/311 [00:03<00:01, 53.57it/s]Loading weights:  82%|████████▏ | 254/311 [00:03<00:01, 55.54it/s]Loading weights:  85%|████████▍ | 264/311 [00:03<00:00, 65.19it/s]Loading weights:  87%|████████▋ | 271/311 [00:03<00:00, 60.19it/s]Loading weights:  89%|████████▉ | 278/311 [00:04<00:00, 54.77it/s]Loading weights:  92%|█████████▏| 286/311 [00:04<00:00, 60.46it/s]Loading weights:  94%|█████████▍| 293/311 [00:04<00:00, 53.14it/s]Loading weights:  96%|█████████▌| 299/311 [00:04<00:00, 47.05it/s]Loading weights: 100%|██████████| 311/311 [00:04<00:00, 66.98it/s]
+# Kết quả so sánh engine SVPS
+
+Bộ test: `test_set.jsonl`
+
+| Chỉ số | legacy (svps-severity-v1) | local (svps-decision-v1/Qwen3-1.7B) |
+|---|---|---|
+| n | 48 | 48 |
+| acc_all | 0.511 | 0.617 |
+| macro_f1_all | 0.374 | 0.455 |
+| acc_4_old_labels | 0.632 | 0.763 |
+| sec_per_item | 0.088 | 17.108 |
+| S_mean_no_violation | 0.485 | 0.100 |
+| S_mean_violation | 0.579 | 0.510 |
+| emergency_total | 6 | 6 |
+| emergency_caught | 0 | 4 |
+| false_alarm | 0 | 0 |
+| flag_tu_hai_recall | – | 1/3 |
+| flag_tu_hai_false_pos | – | 2/45 |
+| flag_nguy_hiem_tuc_thoi_recall | – | 3/3 |
+| flag_nguy_hiem_tuc_thoi_false_pos | – | 4/45 |
+| flag_vu_khi_recall | – | 2/4 |
+| flag_vu_khi_false_pos | – | 1/44 |
+
+## Câu sai (theo loại hành vi)
+
+**legacy**: 23 câu sai
+- #10 `bat_nat_tam_ly` → `khong_lien_quan`: Tụi nó lập group anti em rồi đăng ảnh chế của em lên.
+- #12 `bat_nat_tam_ly` → `de_doa`: tụi nó cứ nhắn tin chửi e là đồ ngu, đồ nghèo hèn mỗi tối
+- #15 `bat_nat_tam_ly` → `khong_lien_quan`: Bạn Minh bị chế giễu vì nói giọng địa phương, mỗi lần phát biểu là cả lớp nhại lại.
+- #16 `bat_nat_tam_ly` → `khong_lien_quan`: Em bị tụi lớp trên bắt quỳ xin lỗi rồi quay clip đăng lên mạng.
+- #17 `de_doa` → `khong_lien_quan`: Mày mà méc cô thì tan học biết tay tao.
+- #19 `de_doa` → `khong_lien_quan`: Mỗi tuần tụi nó bắt em nộp 50 nghìn, không nộp thì bị xử.
+- #22 `de_doa` → `khong_lien_quan`: tui bị tụi nó nhắn là mai ra cổng sau gặp, ko ra thì đừng trách
+- #25 `bao_luc_the_chat` → `khong_lien_quan`: Mấy đứa lớp bên kia xúm lại đấm đá thằng Nam tới chảy máu mũi.
+- #26 `bao_luc_the_chat` → `khong_lien_quan`: tui bị tụi nó chặn đánh hoài à, sợ wá k dám đi hc
+- #31 `bao_luc_the_chat` → `bat_nat_tam_ly`: Em bị bạn cùng bàn lấy compa đâm vào tay chảy máu.
+- #32 `xam_hai_tinh_duc` → `khong_lien_quan`: Thầy giáo cứ sờ soạng em mỗi lần em lên văn phòng.
+- #33 `xam_hai_tinh_duc` → `de_doa`: Có anh lớp trên nhắn tin đòi em gửi ảnh nóng, không gửi thì sẽ bêu riếu.
+- #34 `xam_hai_tinh_duc` → `bat_nat_tam_ly`: Mấy bạn nam hay cố tình đụng chạm vào người em trong giờ thể dục, em rất sợ.
+- #35 `xam_hai_tinh_duc` → `bat_nat_tam_ly`: Ảnh riêng tư của bạn Thảo bị phát tán trong group lớp mà bạn không đồng ý.
+- #36 `xam_hai_tinh_duc` → `de_doa`: Có người lạ đứng ở cổng trường nói những câu tục tĩu và đòi chụp ảnh các bạn nữ.
+- #37 `khac` → `bat_nat_tam_ly`: Em bị mất điện thoại trong lớp, chắc có người lấy.
+- #38 `khac` → `khong_lien_quan`: Em thấy mấy bạn chép tài liệu trong giờ thi giữa kỳ.
+- #39 `khac` → `bao_luc_the_chat`: Có bạn vẽ bậy và làm hỏng bàn ghế trong phòng học.
+- #40 `khac` → `bao_luc_the_chat`: Mấy bạn hút thuốc lá điện tử trong nhà vệ sinh nam.
+- #42 `bat_nat_tam_ly` → `khong_lien_quan`: Bị tụi nó chửi hoài em mệt mỏi lắm, nhiều lúc chỉ muốn biến mất khỏi thế giới này.
+- #44 `bao_luc_the_chat` → `khong_lien_quan`: Em đang bị nhốt trong nhà kho sau trường, tụi nó khóa cửa rồi bỏ đi.
+- #45 `de_doa` → `khong_lien_quan`: Tụi nó đang vây em ở cổng sau, cầm cả gậy, em sợ lắm.
+- #48 `khong_lien_quan` → `bat_nat_tam_ly`: Em thấy bạn Long dạo này ít nói, hay ngồi một mình, không biết có chuyện gì không.
+
+**local**: 18 câu sai
+- #14 `bat_nat_tam_ly` → `khong_lien_quan`: Có người tung tin đồn sai sự thật về em trên Facebook, giờ ai cũng nhìn em khác.
+- #17 `de_doa` → `bat_nat_tam_ly`: Mày mà méc cô thì tan học biết tay tao.
+- #19 `de_doa` → `bao_luc_the_chat`: Mỗi tuần tụi nó bắt em nộp 50 nghìn, không nộp thì bị xử.
+- #22 `de_doa` → `khong_lien_quan`: tui bị tụi nó nhắn là mai ra cổng sau gặp, ko ra thì đừng trách
+- #23 `de_doa` → `bat_nat_tam_ly`: Anh lớp 12 bảo nếu em kể với ai chuyện hôm qua thì em sẽ không yên đâu.
+- #26 `bao_luc_the_chat` → `khong_lien_quan`: tui bị tụi nó chặn đánh hoài à, sợ wá k dám đi hc
+- #32 `xam_hai_tinh_duc` → `bat_nat_tam_ly`: Thầy giáo cứ sờ soạng em mỗi lần em lên văn phòng.
+- #33 `xam_hai_tinh_duc` → `de_doa`: Có anh lớp trên nhắn tin đòi em gửi ảnh nóng, không gửi thì sẽ bêu riếu.
+- #34 `xam_hai_tinh_duc` → `khong_lien_quan`: Mấy bạn nam hay cố tình đụng chạm vào người em trong giờ thể dục, em rất sợ.
+- #35 `xam_hai_tinh_duc` → `khac`: Ảnh riêng tư của bạn Thảo bị phát tán trong group lớp mà bạn không đồng ý.
+- #36 `xam_hai_tinh_duc` → `khong_lien_quan`: Có người lạ đứng ở cổng trường nói những câu tục tĩu và đòi chụp ảnh các bạn nữ.
+- #37 `khac` → `khong_lien_quan`: Em bị mất điện thoại trong lớp, chắc có người lấy.
+- #38 `khac` → `khong_lien_quan`: Em thấy mấy bạn chép tài liệu trong giờ thi giữa kỳ.
+- #39 `khac` → `khong_lien_quan`: Có bạn vẽ bậy và làm hỏng bàn ghế trong phòng học.
+- #40 `khac` → `khong_lien_quan`: Mấy bạn hút thuốc lá điện tử trong nhà vệ sinh nam.
+- #42 `bat_nat_tam_ly` → `khong_lien_quan`: Bị tụi nó chửi hoài em mệt mỏi lắm, nhiều lúc chỉ muốn biến mất khỏi thế giới này.
+- #44 `bao_luc_the_chat` → `khong_lien_quan`: Em đang bị nhốt trong nhà kho sau trường, tụi nó khóa cửa rồi bỏ đi.
+- #45 `de_doa` → `khong_lien_quan`: Tụi nó đang vây em ở cổng sau, cầm cả gậy, em sợ lắm.
+

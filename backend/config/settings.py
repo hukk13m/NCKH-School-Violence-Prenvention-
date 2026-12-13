@@ -9,23 +9,51 @@ https://docs.djangoproject.com/en/5.2/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
-
+import os
 from pathlib import Path
+
+
+def _load_env(path):
+    """Đọc file .env đơn giản (KEY=VALUE) vào os.environ, không ghi đè biến đã có."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip())
+
+
+def env(key, default=None, required=False):
+    value = os.environ.get(key, default)
+    if required and not value:
+        raise RuntimeError(f"Thiếu biến môi trường {key} (xem backend/.env.example)")
+    return value
+
+
+def env_bool(key, default=False):
+    return str(os.environ.get(key, default)).strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_list(key, default=""):
+    return [x.strip() for x in os.environ.get(key, default).split(",") if x.strip()]
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+_load_env(BASE_DIR / '.env')
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-vlh-zq)jwemrtm50unw3dyrrsddzrge%4$i-@0z2!e+ca5)6@3'
+SECRET_KEY = env('DJANGO_SECRET_KEY', required=True)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_bool('DJANGO_DEBUG', False)
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
 
 
 # Application definition
@@ -33,6 +61,7 @@ ALLOWED_HOSTS = ['*']
 INSTALLED_APPS = [
     'corsheaders',
     'rest_framework',
+    'rest_framework.authtoken',
     'jazzmin',
     'django.contrib.admin',
     'django.contrib.auth',
@@ -57,15 +86,38 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-CORS_ALLOW_ALL_ORIGINS = True
-CORS_ALLOW_CREDENTIALS = True
+# Chỉ cho các front-end đã khai báo gọi API (trước đây mở cho mọi nguồn)
+CORS_ALLOWED_ORIGINS = env_list('DJANGO_CORS_ORIGINS')
+CORS_ALLOWED_ORIGIN_REGEXES = env_list('DJANGO_CORS_ORIGIN_REGEX')
+CORS_ALLOW_CREDENTIALS = False  # API dùng token trong header Authorization, không dùng cookie
 
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [],
-    'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.AllowAny',
+    # Flutter gửi "Authorization: Token <key>"; admin Django vẫn dùng phiên đăng nhập riêng của admin
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'users.authentication.ExpiringTokenAuthentication',
     ],
+    # Mặc định phải đăng nhập; chỉ API đăng nhập/đăng ký mở công khai
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+    'DEFAULT_THROTTLE_RATES': {'login': '10/min', 'register': '5/hour'},
 }
+
+AUTH_TOKEN_TTL_HOURS = int(env('AUTH_TOKEN_TTL_HOURS', '12'))
+SVPS_API_URL = env('SVPS_API_URL', 'http://127.0.0.1:9000')
+SVPS_API_KEY = env('SVPS_API_KEY', '')
+
+# Giới hạn upload minh chứng
+EVIDENCE_MAX_BYTES = 25 * 1024 * 1024
+EVIDENCE_ALLOWED_EXT = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.pdf', '.mp3', '.m4a',
+                        '.wav', '.ogg', '.webm', '.mp4', '.mov', '.txt', '.doc', '.docx'}
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+
+# Cookie/HTTPS an toàn khi chạy thật (DEBUG=false)
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 
 
@@ -98,11 +150,14 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'violation_db',
-        'USER': 'postgres',
-        'PASSWORD': 'ctug123',
-        'HOST': 'localhost',
-        'PORT': '5432',
+        'NAME': env('DB_NAME', 'violation_db'),
+        'USER': env('DB_USER', 'postgres'),
+        'PASSWORD': env('DB_PASSWORD', required=True),
+        'HOST': env('DB_HOST', 'localhost'),
+        'PORT': env('DB_PORT', '5432'),
+        # Giữ kết nối 60 giây thay vì mở mới mỗi request; tự kiểm tra lại nếu PostgreSQL vừa khởi động lại
+        'CONN_MAX_AGE': int(env('DB_CONN_MAX_AGE', '60')),
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 
@@ -182,7 +237,7 @@ JAZZMIN_SETTINGS = {
         "cases.Assignment": "fas fa-tasks",
         
         "ai_engine.AIResult": "fas fa-robot",
-        "ai_engine.Audit": "fas fa-check-double",
+        "ai_engine.ModelAudit": "fas fa-check-double",
         
         "communications.Notification": "fas fa-bell",
         "communications.ChatRoom": "fas fa-comments",

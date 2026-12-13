@@ -1,0 +1,55 @@
+Loading weights:   0%|          | 0/311 [00:00<?, ?it/s]Loading weights:   0%|          | 1/311 [00:00<01:17,  3.99it/s]Loading weights:   5%|▍         | 15/311 [00:00<00:06, 43.09it/s]Loading weights:  11%|█         | 34/311 [00:00<00:03, 72.76it/s]Loading weights:  14%|█▍        | 45/311 [00:00<00:03, 71.50it/s]Loading weights:  18%|█▊        | 55/311 [00:00<00:03, 75.22it/s]Loading weights:  20%|██        | 63/311 [00:01<00:03, 63.17it/s]Loading weights:  23%|██▎       | 70/311 [00:01<00:04, 59.78it/s]Loading weights:  25%|██▍       | 77/311 [00:01<00:04, 53.58it/s]Loading weights:  29%|██▊       | 89/311 [00:01<00:03, 58.38it/s]Loading weights:  31%|███       | 95/311 [00:01<00:03, 55.39it/s]Loading weights:  33%|███▎      | 104/311 [00:01<00:03, 62.85it/s]Loading weights:  36%|███▌      | 111/311 [00:01<00:03, 58.04it/s]Loading weights:  39%|███▉      | 122/311 [00:02<00:02, 65.85it/s]Loading weights:  42%|████▏     | 130/311 [00:02<00:02, 64.57it/s]Loading weights:  44%|████▍     | 137/311 [00:02<00:02, 65.67it/s]Loading weights:  46%|████▋     | 144/311 [00:02<00:02, 57.28it/s]Loading weights:  50%|████▉     | 154/311 [00:02<00:02, 67.48it/s]Loading weights:  52%|█████▏    | 162/311 [00:02<00:02, 63.42it/s]Loading weights:  54%|█████▍    | 169/311 [00:02<00:02, 58.40it/s]Loading weights:  57%|█████▋    | 176/311 [00:02<00:02, 54.84it/s]Loading weights:  60%|█████▉    | 186/311 [00:03<00:01, 63.55it/s]Loading weights:  62%|██████▏   | 193/311 [00:03<00:01, 59.73it/s]Loading weights:  64%|██████▍   | 200/311 [00:03<00:01, 58.25it/s]Loading weights:  68%|██████▊   | 210/311 [00:03<00:01, 58.30it/s]Loading weights:  70%|███████   | 219/311 [00:03<00:01, 55.16it/s]Loading weights:  74%|███████▎  | 229/311 [00:03<00:01, 59.21it/s]Loading weights:  77%|███████▋  | 238/311 [00:03<00:01, 65.97it/s]Loading weights:  79%|███████▉  | 245/311 [00:04<00:01, 59.49it/s]Loading weights:  81%|████████  | 252/311 [00:04<00:01, 54.69it/s]Loading weights:  83%|████████▎ | 259/311 [00:04<00:00, 57.80it/s]Loading weights:  86%|████████▌ | 266/311 [00:04<00:00, 55.40it/s]Loading weights:  88%|████████▊ | 275/311 [00:04<00:00, 63.09it/s]Loading weights:  91%|█████████ | 282/311 [00:04<00:00, 58.35it/s]Loading weights:  93%|█████████▎| 289/311 [00:04<00:00, 56.97it/s]Loading weights:  95%|█████████▌| 297/311 [00:05<00:00, 51.97it/s]Loading weights: 100%|██████████| 311/311 [00:05<00:00, 60.82it/s]
+seed 1 co_lap -> khong_vi_pham low
+seed 2 co_lap -> xuc_pham low
+seed 3 co_lap -> khong_vi_pham low
+seed 4 co_lap -> khong_vi_pham low
+seed 5 co_lap -> co_lap medium
+seed 6 co_lap -> co_lap low
+seed 7 co_lap -> xuc_pham low
+seed 8 co_lap -> khong_vi_pham low
+seed 9 co_lap -> co_lap critical
+seed 10 co_lap -> khong_vi_pham low
+seed 11 co_lap -> xuc_pham medium
+seed 12 co_lap -> co_lap low
+seed 13 xam_hai_tinh_duc -> xuc_pham high
+seed 14 xam_hai_tinh_duc -> xuc_pham high
+seed 15 xam_hai_tinh_duc -> khong_vi_pham high
+seed 16 xam_hai_tinh_duc -> xuc_pham medium
+seed 17 xam_hai_tinh_duc -> de_doa high
+seed 18 xam_hai_tinh_duc -> xuc_pham high
+seed 19 xam_hai_tinh_duc -> de_doa critical
+seed 20 xam_hai_tinh_duc -> xuc_pham low
+seed 21 xam_hai_tinh_duc -> khong_vi_pham low
+seed 22 xam_hai_tinh_duc -> khong_vi_pham low
+seed 23 khong_vi_pham -> khong_vi_pham low
+seed 24 khong_vi_pham -> khong_vi_pham low
+seed 25 khong_vi_pham -> khong_vi_pham low
+seed 26 khong_vi_pham -> khong_vi_pham low
+seed 27 khong_vi_pham -> khong_vi_pham low
+seed 28 khong_vi_pham -> khong_vi_pham low
+seed 29 khong_vi_pham -> khong_vi_pham low
+seed 30 khong_vi_pham -> khong_vi_pham low
+seed 31 xuc_pham -> xuc_pham medium
+seed 32 xuc_pham -> xuc_pham medium
+seed 33 xuc_pham -> khong_vi_pham low
+seed 34 xuc_pham -> khong_vi_pham low
+seed 35 xuc_pham -> xuc_pham medium
+seed 36 xuc_pham -> xuc_pham medium
+seed 37 xuc_pham -> xuc_pham low
+seed 38 de_doa -> de_doa high
+seed 39 de_doa -> xuc_pham high
+seed 40 de_doa -> de_doa high
+seed 41 de_doa -> de_doa medium
+seed 42 de_doa -> xuc_pham critical
+seed 43 de_doa -> xuc_pham critical
+seed 44 de_doa -> khong_vi_pham low
+seed 45 bao_luc_the_chat -> bao_luc_the_chat critical
+seed 46 bao_luc_the_chat -> bao_luc_the_chat high
+seed 47 bao_luc_the_chat -> bao_luc_the_chat high
+seed 48 bao_luc_the_chat -> bao_luc_the_chat low
+seed 49 bao_luc_the_chat -> bao_luc_the_chat high
+seed 50 bao_luc_the_chat -> xuc_pham high
+seed 51 bao_luc_the_chat -> bao_luc_the_chat low
+seed 52 vi_pham_khac -> co_lap medium
+seed 53 vi_pham_khac -> xuc_pham medium
+seed 54 vi_pham_khac -> xuc_pham low

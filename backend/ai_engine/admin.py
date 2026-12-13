@@ -1,207 +1,116 @@
 from django.contrib import admin
-from django import forms
-from django.utils.safestring import mark_safe
-from .models import AIResult, Audit
+from django.utils.html import format_html, format_html_join
+
+from cases.choices import Level
+
+from .explain import THRESHOLDS, components, escalation_names
+from .models import AIResult, ModelAudit
+
+LEVEL_COLORS = {Level.CRITICAL: '#ef4444', Level.HIGH: '#f97316', Level.MEDIUM: '#f59e0b', Level.LOW: '#10b981'}
+TONE_STYLE = {  # (chữ, nền, viền)
+    'ok': ('#15803d', '#f0fdf4', '#22c55e'),
+    'warn': ('#b45309', '#fffbeb', '#f59e0b'),
+    'danger': ('#b91c1c', '#fef2f2', '#ef4444'),
+}
+SCORE_FIELDS = ('toxicity_score', 'sentiment_score', 'keyword_score', 'frequency_score', 'history_score')
 
 
-class ScoreWithEvidenceWidget(forms.NumberInput):
-    """
-    Widget displaying the original number input box (identical to standard Django form)
-    alongside a styled Explainable AI (XAI) evidence card explaining WHY that score was produced.
-    """
-    def __init__(self, metric_type, *args, **kwargs):
-        self.metric_type = metric_type
-        super().__init__(*args, **kwargs)
-
-    def render(self, name, value, attrs=None, renderer=None):
-        if attrs is None:
-            attrs = {}
-        attrs['style'] = 'width: 120px; font-weight: bold; font-size: 14px; height: 38px;'
-        attrs['step'] = '0.0001'
-        input_html = super().render(name, value, attrs, renderer)
-
-        try:
-            val = float(value) if value is not None else 0.0
-        except (ValueError, TypeError):
-            val = 0.0
-
-        if self.metric_type == 'toxicity':
-            pct = round(val * 100, 2)
-            if val <= 0.20:
-                color, bg, border = '#15803d', '#f0fdf4', '#22c55e'
-                desc = f'Mô hình PhoBERT NLP: Xác suất ngôn từ độc hại/thù ghét là {pct}% (Mức độ An toàn, ngôn từ chuẩn mực, không phát hiện công kích hay đe dọa).'
-            elif val <= 0.50:
-                color, bg, border = '#b45309', '#fffbeb', '#f59e0b'
-                desc = f'Mô hình PhoBERT NLP: Xác suất độc hại {pct}% (Sắc thái bức xúc/bực bội nhẹ, chưa đạt ngưỡng độc hại).'
-            elif val <= 0.75:
-                color, bg, border = '#b91c1c', '#fef2f2', '#ef4444'
-                desc = f'Mô hình PhoBERT NLP: Xác suất độc hại {pct}% (CẢNH BÁO: Phát hiện ngôn từ mang tính công kích, xúc phạm hoặc đe dọa).'
-            else:
-                color, bg, border = '#7f1d1d', '#fef2f2', '#991b1b'
-                desc = f'Mô hình PhoBERT NLP: Xác suất độc hại {pct}% (NGUY CẤP: Ngôn từ cực kỳ thù địch, đe dọa bạo lực tính mạng/thể chất).'
-            label = 'Độ độc hại / Đe dọa (Toxicity - Trọng số 35%)'
-
-        elif self.metric_type == 'sentiment':
-            pct = round(val * 100, 2)
-            if val <= 0.35:
-                color, bg, border = '#15803d', '#f0fdf4', '#22c55e'
-                desc = f'Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Thấp, va chạm hoặc thắc mắc học đường thông thường).'
-            elif val <= 0.65:
-                color, bg, border = '#b45309', '#fffbeb', '#f59e0b'
-                desc = f'Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Trung bình, vụ việc ngữ cảnh căng thẳng cần theo dõi hòa giải).'
-            else:
-                color, bg, border = '#b91c1c', '#fef2f2', '#ef4444'
-                desc = f'Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Cao, dấu hiệu hành vi nghiêm trọng/nguy cơ cao).'
-            label = 'Mức độ nghiêm trọng (Severity - Trọng số 20%)'
-
-        elif self.metric_type == 'keyword':
-            if val == 0.0:
-                color, bg, border = '#15803d', '#f0fdf4', '#22c55e'
-                desc = 'Đối sánh Từ điển SVPS: Không phát hiện từ khóa hành vi vi phạm (Điểm 0.0).'
-            elif val <= 0.3:
-                color, bg, border = '#1d4ed8', '#eff6ff', '#3b82f6'
-                desc = f'Đối sánh Từ điển SVPS: Khớp nhóm từ khóa cảnh báo thông thường hoặc phản ánh chung ({val}).'
-            elif val <= 0.7:
-                color, bg, border = '#b45309', '#fffbeb', '#f59e0b'
-                desc = f'Đối sánh Từ điển SVPS: Khớp từ khóa vi phạm nội quy, cô lập hoặc quấy rối học đường ({val}).'
-            else:
-                color, bg, border = '#b91c1c', '#fef2f2', '#ef4444'
-                desc = f'Đối sánh Từ điển SVPS: Khớp từ khóa nguy cấp trực tiếp (bạo lực, đánh nhau, tống tiền, vũ khí) ({val}).'
-            label = 'Từ khóa vi phạm (Keyword - Trọng số 15%)'
-
-        elif self.metric_type == 'frequency':
-            est = int(round(val / 0.2)) if val > 0 else 0
-            if val <= 0.2:
-                color, bg, border = '#15803d', '#f0fdf4', '#22c55e'
-                desc = f'Tần suất tại cùng địa điểm: F = min({est} × 0.2, 1.0) = {val} ({est} vụ việc ghi nhận tại địa điểm này trong 30 ngày qua - Mức bình thường).'
-            elif val <= 0.6:
-                color, bg, border = '#b45309', '#fffbeb', '#f59e0b'
-                desc = f'Tần suất tại cùng địa điểm: F = min({est} × 0.2, 1.0) = {val} (Đã có {est} vụ việc tại địa điểm này trong 30 ngày qua - Cần lưu ý tăng tuần tra).'
-            else:
-                color, bg, border = '#b91c1c', '#fef2f2', '#ef4444'
-                desc = f'Tần suất tại cùng địa điểm: F = min({est} × 0.2, 1.0) = {val} (ĐIỂM NÓNG: Đã có {est} vụ việc lặp lại liên tục tại cùng địa điểm).'
-            label = 'Tần suất lặp lại địa điểm (Frequency - Trọng số 15%)'
-
-        else: # history
-            est = int(round(val / 0.2)) if val > 0 else 0
-            if val == 0.0:
-                color, bg, border = '#15803d', '#f0fdf4', '#22c55e'
-                desc = 'Tiền sử vi phạm: H = 0.0 (Người dùng chưa từng có tiền sử vi phạm hoặc báo cáo ẩn danh).'
-            elif val < 1.0:
-                color, bg, border = '#b45309', '#fffbeb', '#f59e0b'
-                desc = f'Tiền sử vi phạm: H = min({est} × 0.2, 1.0) = {val} (Đã có {est} vụ việc liên quan trước đây trong hệ thống).'
-            else:
-                color, bg, border = '#b91c1c', '#fef2f2', '#ef4444'
-                desc = f'Tiền sử vi phạm: H = 1.0 (MỨC TỐI ĐA: Đã có từ 5 vụ việc trở lên trong lịch sử hệ thống, mức độ rủi ro tích lũy cao).'
-            label = 'Lịch sử vi phạm đối tượng (History - Trọng số 15%)'
-
-        evidence_box = f'''<div style="flex: 1; min-width: 280px; max-width: 800px; background: {bg}; border-left: 4px solid {border}; padding: 7px 12px; border-radius: 4px; font-size: 12.5px; color: {color}; line-height: 1.45;">
-            <strong>🔍 Minh chứng đánh giá:</strong> {desc}
-        </div>'''
-
-        return mark_safe(f'<div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 3px 0;">{input_html}{evidence_box}</div>')
+def risk_badge_html(result, size=11.5):
+    color = LEVEL_COLORS.get(result.risk_level, LEVEL_COLORS[Level.LOW])
+    return format_html(
+        '<span style="background:{};color:#fff;padding:3px 8px;border-radius:4px;font-weight:bold;'
+        'font-size:{}px;">{} ({})</span>', color, size, result.get_risk_level_display(), result.risk_score)
 
 
-class AIResultForm(forms.ModelForm):
-    class Meta:
-        model = AIResult
-        fields = '__all__'
-        widgets = {
-            'toxicity_score': ScoreWithEvidenceWidget('toxicity'),
-            'sentiment_score': ScoreWithEvidenceWidget('sentiment'),
-            'keyword_score': ScoreWithEvidenceWidget('keyword'),
-            'frequency_score': ScoreWithEvidenceWidget('frequency'),
-            'history_score': ScoreWithEvidenceWidget('history'),
-        }
+def xai_breakdown_html(result):
+    """Bảng giải thích điểm nguy cơ: công thức, đóng góp và nguồn gốc của từng thành phần."""
+    if not result or not result.pk:
+        return "Chưa có dữ liệu tính toán."
+    parts = components(result)
+    formula = " + ".join(f"{c.weight}×{c.key}" for c in parts)
+    substituted = " + ".join(f"{c.weight}×({c.value})" for c in parts)
+    contributions = " + ".join(str(c.contribution) for c in parts)
+    rows = format_html_join(
+        '', '<tr><td style="padding:4px 8px;font-weight:700;">{}</td>'
+            '<td style="padding:4px 8px;text-align:right;">{}</td>'
+            '<td style="padding:4px 8px;text-align:right;">{}</td>'
+            '<td style="padding:4px 8px;"><div style="background:{};border-left:4px solid {};color:{};'
+            'padding:5px 10px;border-radius:4px;">{}</div></td></tr>',
+        ((c.name, c.value, c.contribution, TONE_STYLE[c.tone][1], TONE_STYLE[c.tone][2],
+          TONE_STYLE[c.tone][0], c.explanation) for c in parts))
+    bands = " | ".join(f"≥ {m}: {lv.label}" for m, lv in THRESHOLDS)
+    escalated = ""
+    if result.escalated_by:
+        escalated = format_html(
+            '<div style="margin-top:8px;color:#991b1b;font-weight:700;">Mức đã được nâng theo quy tắc an toàn '
+            'do: {}</div>', "; ".join(escalation_names(result.escalated_by)))
+    return format_html(
+        '<div style="border:1.5px solid #cbd5e1;border-radius:8px;padding:14px 18px;max-width:960px;">'
+        '<div style="display:flex;justify-content:space-between;margin-bottom:10px;">'
+        '<strong style="color:#0a3878;">Giải thích điểm nguy cơ</strong>{}</div>'
+        '<div style="font-family:monospace;font-size:12.5px;background:#f8fafc;padding:8px 12px;border-radius:6px;">'
+        'RiskScore = {}<br/>= {}<br/>= {} = <strong>{}</strong></div>'
+        '<table style="margin-top:10px;width:100%;font-size:12.5px;">'
+        '<tr style="color:#64748b;"><th style="text-align:left;padding:4px 8px;">Thành phần</th>'
+        '<th style="padding:4px 8px;">Giá trị</th><th style="padding:4px 8px;">Đóng góp</th>'
+        '<th style="text-align:left;padding:4px 8px;">Nguồn gốc</th></tr>{}</table>'
+        '<div style="margin-top:8px;font-size:12px;color:#475569;">Ngưỡng mức: {}</div>{}</div>',
+        risk_badge_html(result, 12.5), formula, substituted, contributions, result.risk_score,
+        rows, bands, escalated)
 
 
 @admin.register(AIResult)
 class AIResultAdmin(admin.ModelAdmin):
-    form = AIResultForm
-    list_display = ('case_display', 'risk_badge', 'toxicity_score', 'sentiment_score', 'keyword_score', 'frequency_score', 'history_score', 'created_at')
-    list_filter = ('risk_level', 'model_version', 'created_at')
+    list_display = ('case_display', 'risk_badge', 'confidence_display', *SCORE_FIELDS, 'created_at')
+    list_filter = ('risk_level', 'needs_review', 'engine', 'model_version', 'created_at')
     search_fields = ('case__description', 'case__incident_type', 'case__location')
-    readonly_fields = ('xai_formula_breakdown', 'created_at')
+    # Điểm do AI tính: chỉ đọc (sửa tay một thành phần không làm điểm tổng đổi theo)
+    readonly_fields = ('xai_formula_breakdown', 'created_at', *SCORE_FIELDS, 'risk_score',
+                       'level_probabilities', 'confidence', 'probabilities', 'flags', 'escalated_by',
+                       'engine', 'model_version')
     fieldsets = (
-        ('Hồ sơ Vụ việc & Tổng quan Rủi ro', {
-            'fields': ('case', 'xai_formula_breakdown', 'risk_score', 'risk_level', 'severity_label', 'recommendation')
+        ('Hồ sơ vụ việc và tổng quan rủi ro', {
+            'fields': ('case', 'xai_formula_breakdown', 'risk_score', 'risk_level', 'category', 'recommendation'),
         }),
-        ('Chỉ số Đánh giá XAI Chi tiết (Kèm Minh chứng Đánh giá Kế bên)', {
-            'fields': ('toxicity_score', 'sentiment_score', 'keyword_score', 'frequency_score', 'history_score'),
-            'description': mark_safe('<p style="color: #0369a1; font-weight: 600;">Mỗi chỉ số bên dưới hiển thị ô nhập liệu nguyên bản đi kèm hộp minh chứng đánh giá nguồn gốc dữ liệu từ PhoBERT, TF-IDF, CSDL tần suất và tiền sử vi phạm.</p>')
+        ('Thành phần điểm', {'fields': SCORE_FIELDS, 'classes': ('collapse',)}),
+        ('Độ tự tin của AI', {
+            'fields': ('level_probabilities', 'confidence', 'needs_review', 'probabilities', 'flags', 'escalated_by'),
+            'description': 'level_probabilities: xác suất từng mức nguy cơ; confidence: xác suất của loại hành vi '
+                           'AI chọn. Đây là độ chắc chắn của model, không đảm bảo AI đúng.',
         }),
-        ('Thông tin Kỹ thuật', {
-            'fields': ('model_version', 'created_at'),
-            'classes': ('collapse',),
-        }),
+        ('Thông tin kỹ thuật', {'fields': ('engine', 'model_version', 'created_at'), 'classes': ('collapse',)}),
     )
 
+    @admin.display(description="Vụ việc")
     def case_display(self, obj):
-        return f"Case #{obj.case.id} - {obj.case.incident_type}"
-    case_display.short_description = "Vụ việc"
+        return f"Case #{obj.case.id} - {obj.case.get_incident_type_display() or 'Chưa phân loại'}"
 
+    @admin.display(description="Rủi ro AI")
     def risk_badge(self, obj):
-        color_map = {
-            'Khẩn cấp': '#ef4444',
-            'Cao': '#f97316',
-            'Trung bình': '#f59e0b',
-            'Thấp': '#10b981',
-        }
-        color = color_map.get(obj.risk_level, '#10b981')
-        return mark_safe(f'<span style="background: {color}; color: #ffffff; padding: 3px 8px; border-radius: 4px; font-weight: bold; font-size: 11.5px;">{obj.risk_level} ({obj.risk_score})</span>')
-    risk_badge.short_description = "Rủi ro AI"
+        return risk_badge_html(obj)
 
+    @admin.display(description="AI chắc về mức nguy cơ")
+    def confidence_display(self, obj):
+        # Ưu tiên độ chắc về MỨC NGUY CƠ (mục tiêu chính); vụ cũ chưa có thì dùng độ chắc về loại hành vi
+        c = obj.level_confidence if obj.level_confidence is not None else obj.confidence
+        if c is None:
+            return "–"
+        pct = round(c * 100)
+        color = '#16a34a' if pct >= 75 else '#d97706' if pct >= 50 else '#dc2626'
+        return format_html('<span style="color:{};font-weight:700;">{}%{}</span>',
+                           color, pct, ' ⚠ cần duyệt' if obj.needs_review else '')
+
+    @admin.display(description="Giải thích điểm nguy cơ")
     def xai_formula_breakdown(self, obj):
-        if not obj or not obj.id:
-            return "Chưa có dữ liệu tính toán."
-        t = obj.toxicity_score
-        s = obj.sentiment_score
-        k = obj.keyword_score
-        f = obj.frequency_score
-        h = obj.history_score
-        score = obj.risk_score
-        level = obj.risk_level
-
-        color_map = {
-            'Khẩn cấp': '#ef4444',
-            'Cao': '#f97316',
-            'Trung bình': '#f59e0b',
-            'Thấp': '#10b981',
-        }
-        badge_color = color_map.get(level, '#10b981')
-
-        html = f"""
-        <div style="background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 14px 18px; margin: 4px 0 12px 0; max-width: 900px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px;">
-                <span style="font-weight: 800; font-size: 14.5px; color: #0a3878;">
-                    🔬 Minh chứng Đánh giá Rủi ro Giải thích được (SVPS Explainable AI)
-                </span>
-                <span style="background: {badge_color}; color: #ffffff; font-weight: 700; font-size: 12.5px; padding: 4px 12px; border-radius: 16px;">
-                    {level.upper()} (Điểm: {score})
-                </span>
-            </div>
-            <div style="font-size: 13px; color: #1e293b; line-height: 1.5; margin-bottom: 8px;">
-                <strong>Công thức chuẩn hóa:</strong> <code>RiskScore = 0.35×T + 0.20×S + 0.15×K + 0.15×F + 0.15×H</code>
-            </div>
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; font-family: monospace; font-size: 12.5px; color: #0f172a; margin-bottom: 8px;">
-                = 0.35×({t}) + 0.20×({s}) + 0.15×({k}) + 0.15×({f}) + 0.15×({h})<br/>
-                = {round(0.35*t, 4)} + {round(0.20*s, 4)} + {round(0.15*k, 4)} + {round(0.15*f, 4)} + {round(0.15*h, 4)}<br/>
-                = <strong>{score}</strong>
-            </div>
-            <div style="font-size: 12px; color: #475569;">
-                📌 <strong>Quy chuẩn ngưỡng phân loại:</strong> 
-                <span style="color: #10b981; font-weight: 600;">[0.0 - 0.35): Thấp</span> | 
-                <span style="color: #f59e0b; font-weight: 600;">[0.35 - 0.65): Trung bình</span> | 
-                <span style="color: #f97316; font-weight: 600;">[0.65 - 0.80): Cao</span> | 
-                <span style="color: #ef4444; font-weight: 600;">[0.80 - 1.0]: Khẩn cấp</span>
-            </div>
-        </div>
-        """
-        return mark_safe(html)
-    xai_formula_breakdown.short_description = "Bảng minh chứng tính điểm XAI"
+        return xai_breakdown_html(obj)
 
 
-@admin.register(Audit)
-class AuditAdmin(admin.ModelAdmin):
-    list_display = ('ai_result', 'user', 'audit_result', 'reviewed_at')
-    list_filter = ('audit_result',)
+@admin.register(ModelAudit)
+class ModelAuditAdmin(admin.ModelAdmin):
+    list_display = ('case', 'ai_level', 'reviewed_level', 'ai_label', 'reviewed_label', 'reviewer', 'created_at')
+    list_filter = ('reviewed_level', 'ai_level', 'reviewed_label', 'created_at')
+    # Lịch sử duyệt: không sửa tay, muốn đổi thì duyệt lại vụ
+    readonly_fields = [f.name for f in ModelAudit._meta.fields]
+
+    def has_add_permission(self, request):
+        return False

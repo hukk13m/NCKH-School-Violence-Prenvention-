@@ -1,5 +1,4 @@
 import '../domain/auth_service.dart';
-import 'development_mock_auth_service.dart';
 import 'django_auth_service.dart';
 
 class AuthServiceFactory {
@@ -13,12 +12,7 @@ class AuthServiceFactory {
   final String mode;
 
   AuthService create() {
-    switch (mode) {
-      case 'mock':
-        return const DevelopmentMockAuthService();
-      case 'django':
-      default:
-        return DjangoAuthService();
-    }
+    return DjangoAuthService();
   }
 }
+

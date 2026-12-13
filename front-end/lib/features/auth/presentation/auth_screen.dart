@@ -4,7 +4,6 @@ import '../application/auth_controller.dart';
 import '../data/auth_service_factory.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_validation.dart';
-import '../../dashboard/presentation/web_utils/web_utils.dart';
 import '../../../core/localization/app_language.dart';
 import 'auth_strings.dart';
 
@@ -147,8 +146,6 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -158,12 +155,12 @@ class _AuthScreenState extends State<AuthScreen> {
           final isDesktop = constraints.maxWidth >= 960;
           return Stack(
             children: [
-              // Main Layout
+
               if (isDesktop)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Left Campus Banner Showcase (Portal UEL style)
+
                     Expanded(
                       flex: 52,
                       child: Stack(
@@ -176,7 +173,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               color: const Color(0xFF033877),
                             ),
                           ),
-                          // Subtle edge feathering blending gently into deep navy on the right
+
                           Container(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -191,7 +188,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ),
                           ),
-                          // Subtle top badge on banner
+
                           Positioned(
                             top: 24,
                             left: 32,
@@ -232,7 +229,6 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
 
-                    // Right Form Area (Deep Navy Background with Floating White Card)
                     Expanded(
                       flex: 48,
                       child: Container(
@@ -247,7 +243,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 children: [
                                   _buildAuthCard(),
                                   const SizedBox(height: 18),
-                                  // Minimalist footer under card
+
                                   const Column(
                                     children: [
                                       Text(
@@ -271,7 +267,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                 )
               else
-                // Mobile / Tablet Layout
+
                 Container(
                   color: const Color(0xFF033877),
                   child: Center(
@@ -293,14 +289,13 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
 
-              // Top Bar with Language Switcher
               Positioned(
                 top: 16,
                 right: 20,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Language Switcher
+
                     Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -373,7 +368,6 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  // ─── AUTHENTICATION CARD (PORTAL UEL STYLE, MINIMAL TEXT) ──────────────────
   Widget _buildAuthCard() {
     final login = _mode == AuthFormMode.login;
     final register = _mode == AuthFormMode.register;
@@ -404,7 +398,7 @@ class _AuthScreenState extends State<AuthScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Row (Icon box + Portal Title)
+
             Row(
               children: [
                 Container(
@@ -437,7 +431,6 @@ class _AuthScreenState extends State<AuthScreen> {
 
             const SizedBox(height: 18),
 
-            // Main Title
             Text(
               forgot
                   ? s.resetTitle
@@ -454,7 +447,6 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
 
-            // Tab Switcher between Login & Register (When not forgot/reset)
             if (!forgot && !reset) ...[
               const SizedBox(height: 16),
               Container(
@@ -534,7 +526,6 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ],
 
-            // Role Switcher Tabs (Sinh viên / Giảng viên)
             if (!forgot && !reset) ...[
               const SizedBox(height: 14),
               Container(
@@ -642,7 +633,6 @@ class _AuthScreenState extends State<AuthScreen> {
 
             const SizedBox(height: 16),
 
-            // Input Fields
             if (register) ...[
               _buildFieldLabel(_locale == AppLocale.vi ? 'Họ và tên' : 'Full name', Icons.person_outline_rounded),
               _inputField(
@@ -708,7 +698,6 @@ class _AuthScreenState extends State<AuthScreen> {
               ],
             ],
 
-            // Remember me & Forgot Password Row
             if (login) ...[
               const SizedBox(height: 8),
               Row(
@@ -779,7 +768,6 @@ class _AuthScreenState extends State<AuthScreen> {
 
             const SizedBox(height: 18),
 
-            // Primary Action Button (Portal style)
             SizedBox(
               height: 44,
               child: ElevatedButton(
@@ -814,7 +802,6 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
 
-            // Back to Login Link for Forgot/Reset
             if (forgot || reset) ...[
               const SizedBox(height: 12),
               Center(
@@ -967,7 +954,6 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  // ─── MOBILE SPECIFIC HEADER & FOOTER ──────────────────────────────────────
   Widget _buildMobileHeader() {
     return Column(
       children: [
@@ -1001,7 +987,7 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
         const SizedBox(height: 3),
         Text(
-          _locale == AppLocale.vi ? 'Cổng an toàn & Tiếp nhận phản ánh' : 'Campus Safety & Reporting Portal',
+          _locale == AppLocale.vi ? 'Cổng an toàn và Tiếp nhận phản ánh' : 'Campus Safety & Reporting Portal',
           style: const TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -1029,7 +1015,6 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 }
 
-// ─── CAMPUS SHIELD VECTOR LOGO ───────────────────────────────────────────────
 class _AppShieldLogo extends StatelessWidget {
   const _AppShieldLogo({this.size = 20});
   final double size;
@@ -1053,7 +1038,6 @@ class _AppShieldPainter extends CustomPainter {
     final scaleY = size.height / 24.0;
     canvas.scale(scaleX, scaleY);
 
-    // 1. Navy bottom shield
     final paintNavy = Paint()
       ..color = const Color(0xFF033877)
       ..style = PaintingStyle.fill;
@@ -1067,7 +1051,6 @@ class _AppShieldPainter extends CustomPainter {
       ..close();
     canvas.drawPath(pathShield, paintNavy);
 
-    // 2. Orange accent chevron on top of shield
     final paintOrange = Paint()
       ..color = const Color(0xFFF05A22)
       ..style = PaintingStyle.fill;

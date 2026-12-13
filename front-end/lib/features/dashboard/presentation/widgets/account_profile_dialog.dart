@@ -34,7 +34,7 @@ class AccountProfileDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header profile
+
               Row(
                 children: [
                   CircleAvatar(
@@ -101,12 +101,11 @@ class AccountProfileDialog extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // Read-only User Details
               _buildInfoRow(Icons.person_outline_rounded, s.isVi ? 'Họ và tên' : 'Full Name', userFullName),
               const SizedBox(height: 10),
               _buildInfoRow(Icons.email_outlined, s.isVi ? 'Email liên hệ' : 'Contact Email', userEmail),
               const SizedBox(height: 10),
-              _buildInfoRow(Icons.badge_outlined, s.isVi ? 'Mã định danh (MSSV/CB)' : 'ID Code', userIdCode),
+              _buildInfoRow(Icons.badge_outlined, s.isVi ? 'Mã định danh cá nhân' : 'Personal ID Code', userIdCode),
               const SizedBox(height: 10),
               _buildInfoRow(Icons.school_outlined, s.isVi ? 'Đơn vị / Khoa' : 'Faculty / Department', userDepartment),
               const SizedBox(height: 12),
@@ -142,7 +141,6 @@ class AccountProfileDialog extends StatelessWidget {
 
               const SizedBox(height: 26),
 
-              // Safe Logout Button Only
               SizedBox(
                 width: double.infinity,
                 height: 48,

@@ -1,6 +1,7 @@
 from django.db import models
 from cases.models import Case
 from users.models import User
+from cases.choices import IncidentType, Level
 
 class AIResult(models.Model):
     case = models.OneToOneField(Case, on_delete=models.CASCADE, related_name='ai_result')
@@ -14,72 +15,67 @@ class AIResult(models.Model):
     keyword_score = models.FloatField(default=0.0)       # K (Keyword / Violation flag)
     frequency_score = models.FloatField(default=0.0)     # F (Repetition frequency)
     history_score = models.FloatField(default=0.0)       # H (Historical infractions)
-    risk_level = models.CharField(max_length=50, default='Thấp')
-    severity_label = models.CharField(max_length=100, blank=True, null=True)
+    risk_level = models.CharField(max_length=20, choices=Level.choices, default=Level.LOW)
+    category = models.CharField(max_length=30, choices=IncidentType.choices, blank=True, null=True,
+                                help_text="Loại hành vi AI chọn (mã, cùng danh sách với Case.incident_type)")
     model_version = models.CharField(max_length=50, default='svps-severity-v1')
 
-    def get_toxicity_evidence(self):
-        t = self.toxicity_score
-        pct = round(t * 100, 2)
-        if t <= 0.20:
-            return f"PhoBERT NLP: Xác suất độc hại/thù ghét là {pct}% (Mức độ an toàn, không có ngôn từ công kích hoặc đe dọa)."
-        elif t <= 0.50:
-            return f"PhoBERT NLP: Xác suất độc hại {pct}% (Sắc thái bức xúc/bực bội nhẹ, chưa đạt ngưỡng độc hại)."
-        elif t <= 0.75:
-            return f"PhoBERT NLP: Xác suất độc hại {pct}% (CẢNH BÁO: Phát hiện ngôn từ lăng mạ, bôi nhọ hoặc đe dọa đáng kể)."
-        else:
-            return f"PhoBERT NLP: Xác suất độc hại {pct}% (NGUY CẤP: Ngôn từ cực kỳ thù địch, đe dọa tính mạng/thể chất)."
+    # Engine quyết định kiểu Jev: độ tự tin, phân bố xác suất, cờ khẩn cấp
+    confidence = models.FloatField(null=True, blank=True,
+                                   help_text="Xác suất của nhãn AI chọn (0-1). Độ chắc chắn của model, không phải xác suất đúng.")
+    needs_review = models.BooleanField(default=False,
+                                       help_text="AI không chắc chắn (độ tự tin thấp hơn ngưỡng) -> cần người duyệt.")
+    probabilities = models.JSONField(default=dict, blank=True,
+                                     help_text="Xác suất từng nhãn hành vi theo mã, ví dụ {'de_doa': 0.71, ...}")
+    # Cách xác định các vụ liên quan khi tính F/H: subject (cùng nạn nhân / người bị phản ánh),
+    # class (cùng lớp người báo), location (cùng địa điểm), none
+    context_basis = models.CharField(max_length=20, blank=True, default='')
+    # Từ điển từ khóa (ai_engine/keywords.py): cụm từ tìm thấy và phiên bản; rỗng = K tính kiểu cũ
+    keyword_highlights = models.JSONField(default=list, blank=True,
+                                          help_text="[{'phrase': 'cầm dao', 'category': 'weapon', 'weight': 0.95}, ...]")
+    keyword_version = models.CharField(max_length=20, blank=True, default='')
+    level_probabilities = models.JSONField(default=dict, blank=True,
+                                           help_text="Xác suất từng mức nguy cơ theo mã, ví dụ {'high': 0.72, 'critical': 0.2, ...}")
 
-    def get_sentiment_evidence(self):
-        s = self.sentiment_score
-        pct = round(s * 100, 2)
-        if s <= 0.35:
-            return f"Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Thấp, va chạm học đường thông thường)."
-        elif s <= 0.65:
-            return f"Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Trung bình, ngữ cảnh căng thẳng cần theo dõi)."
-        else:
-            return f"Mô hình Phân loại Mức độ Nghiêm trọng: Đạt {pct}% (Mức độ Cao, dấu hiệu hành vi nghiêm trọng/nguy cơ cao)."
+    @property
+    def level_confidence(self):
+        """Độ chắc chắn của AI về mức nguy cơ đang hiển thị (None nếu vụ cũ chưa có)."""
+        p = (self.level_probabilities or {}).get(self.risk_level)
+        return float(p) if p is not None else None
+    flags = models.JSONField(default=dict, blank=True,
+                             help_text="Cờ khẩn cấp: {'tu_hai': {'name': 'Nguy cơ tự hại', 'prob': 0.93}, ...}")
+    escalated_by = models.JSONField(default=list, blank=True,
+                                    help_text="Các cờ đã nâng mức rủi ro theo quy tắc an toàn")
+    engine = models.CharField(max_length=30, blank=True, default='')
 
-    def get_keyword_evidence(self):
-        k = self.keyword_score
-        if k == 0.0:
-            return "Từ điển SVPS: Không phát hiện từ khóa hành vi vi phạm (Điểm 0.0)."
-        elif k <= 0.3:
-            return f"Từ điển SVPS: Khớp nhóm từ khóa cảnh báo thông thường hoặc phản ánh chung (Điểm {k})."
-        elif k <= 0.7:
-            return f"Từ điển SVPS: Khớp từ khóa vi phạm nội quy, cô lập hoặc quấy rối học đường (Điểm {k})."
-        else:
-            return f"Từ điển SVPS: Khớp từ khóa nguy cấp trực tiếp (bạo lực, đánh nhau, tống tiền, vũ khí) (Điểm {k})."
+    def __str__(self): return f"AI Result for Case #{self.case.id} ({self.get_risk_level_display()} - {self.risk_score})"
 
-    def get_frequency_evidence(self):
-        f = self.frequency_score
-        loc = self.case.location if self.case and self.case.location else "khu vực này"
-        est_count = int(round(f / 0.2)) if f > 0 else 0
-        if f <= 0.2:
-            return f"Tần suất tại {loc}: F = min({est_count} × 0.2, 1.0) = {f} (Ghi nhận {est_count} vụ việc trong 30 ngày qua - Mức bình thường)."
-        elif f <= 0.6:
-            return f"Tần suất tại {loc}: F = min({est_count} × 0.2, 1.0) = {f} (Đã có {est_count} vụ việc trong 30 ngày qua - Cần lưu ý)."
-        else:
-            return f"Tần suất tại {loc}: F = min({est_count} × 0.2, 1.0) = {f} (ĐIỂM NÓNG: Đã có {est_count} vụ việc lặp lại trong 30 ngày qua)."
+class ModelAudit(models.Model):
+    """
+    Một lần cán bộ xác nhận / sửa kết quả của vụ, kèm bản chụp gợi ý của AI tại lúc đó
+    (AIResult có thể bị ghi đè khi chấm lại). Dùng để đo AI đúng bao nhiêu so với người duyệt
+    và làm dữ liệu hiệu chỉnh mô hình. Mỗi vụ có thể duyệt nhiều lần; lần mới nhất là kết luận.
+    """
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name='audits')
+    reviewer = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='model_audits', verbose_name='Người duyệt')
+    created_at = models.DateTimeField(auto_now_add=True)
+    # Gợi ý của AI lúc duyệt (rỗng nếu AI chưa có kết quả)
+    ai_label = models.CharField(max_length=30, choices=IncidentType.choices, blank=True, null=True,
+                                verbose_name='Loại hành vi AI')
+    ai_level = models.CharField(max_length=20, choices=Level.choices, blank=True, null=True, verbose_name='Mức AI')
+    ai_score = models.FloatField(null=True, blank=True)
+    ai_model_version = models.CharField(max_length=50, blank=True, default='')
+    # Kết luận của người duyệt
+    previous_level = models.CharField(max_length=20, choices=Level.choices, verbose_name='Mức trước khi duyệt')
+    reviewed_label = models.CharField(max_length=30, choices=IncidentType.choices, blank=True, null=True,
+                                      verbose_name='Loại hành vi đúng')
+    reviewed_level = models.CharField(max_length=20, choices=Level.choices, verbose_name='Mức xử lý xác nhận')
+    note = models.TextField(blank=True, default='', verbose_name='Ghi chú / lý do')
 
-    def get_history_evidence(self):
-        h = self.history_score
-        reporter = self.case.report_id if self.case else None
-        user_name = reporter.username if reporter else "người dùng"
-        est_count = int(round(h / 0.2)) if h > 0 else 0
-        if h == 0.0:
-            return f"Lịch sử vi phạm của {user_name}: H = 0.0 (Người dùng chưa từng có tiền sử vi phạm hoặc báo cáo ẩn danh)."
-        elif h < 1.0:
-            return f"Lịch sử vi phạm của {user_name}: H = min({est_count} × 0.2, 1.0) = {h} (Đã có {est_count} vụ việc liên quan trước đây)."
-        else:
-            return f"Lịch sử vi phạm của {user_name}: H = 1.0 (MỨC TỐI ĐA: Đã có từ 5 vụ việc trở lên trong lịch sử hệ thống)."
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Duyệt kết quả AI'
+        verbose_name_plural = 'Duyệt kết quả AI'
 
-    def __str__(self): return f"AI Result for Case #{self.case.id} ({self.risk_level} - {self.risk_score})"
-
-class Audit(models.Model):
-    ai_result = models.ForeignKey(AIResult, on_delete=models.CASCADE, related_name='audits')
-    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
-    reviewed_at = models.DateTimeField(auto_now_add=True)
-    audit_result = models.CharField(max_length=50)
-    comment = models.TextField(blank=True, null=True)
-    def __str__(self): return f"Audit for AIResult #{self.ai_result.id}"
+    def __str__(self): return f"Duyệt vụ #{self.case_id}: {self.reviewed_level}"

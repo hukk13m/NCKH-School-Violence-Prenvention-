@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/api_session.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_service.dart';
 
 class DjangoAuthService implements AuthService {
   DjangoAuthService({String? baseUrl})
     : baseUrl = baseUrl ?? '${ApiEndpoints.baseUrl}/api/users';
-
 
   final String baseUrl;
 
@@ -22,10 +22,12 @@ class DjangoAuthService implements AuthService {
           'password': request.password,
           'role': request.role.name,
         }),
-      );
+      ).timeout(ApiSession.timeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
+        // Token thật do server cấp: mọi lời gọi API sau đó gửi kèm header Authorization
+        ApiSession.instance.setToken(data['accessToken'] as String?);
         return AuthSession(
           userId: data['userId'] as String? ?? '1',
           fullName: data['fullName'] as String? ?? 'User',
@@ -38,7 +40,6 @@ class DjangoAuthService implements AuthService {
           department: data['department'] as String?,
           assignedClass: (data['assignedClass'] ?? data['studentClass']) as String?,
           accessToken: data['accessToken'] as String?,
-          refreshToken: data['refreshToken'] as String?,
         );
       } else {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -67,7 +68,7 @@ class DjangoAuthService implements AuthService {
           'password': request.password,
           'role': request.role.name,
         }),
-      );
+      ).timeout(ApiSession.timeout);
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

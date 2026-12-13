@@ -1,0 +1,146 @@
+{
+  "_note": "Cấu hình SVPS. Sửa trọng số, ngưỡng, nhãn, câu hỏi tại đây; không cần sửa code. Trọng số hiện giữ nguyên bản cũ, chờ nhóm quyết định (AHP / dữ liệu). Mã nhãn (key) là giá trị lưu DB và trao đổi qua API; 'name' (vi) và 'name_en' chỉ để hiển thị. Không đổi mã khi đã có dữ liệu thật.",
+  "version": "svps-decision-v3",
+  "weights": {
+    "T": 0.35,
+    "S": 0.2,
+    "K": 0.15,
+    "F": 0.15,
+    "H": 0.15
+  },
+  "levels": [
+    {
+      "min": 0.8,
+      "code": "critical",
+      "name": "Khẩn cấp",
+      "name_en": "Critical"
+    },
+    {
+      "min": 0.65,
+      "code": "high",
+      "name": "Cao",
+      "name_en": "High"
+    },
+    {
+      "min": 0.35,
+      "code": "medium",
+      "name": "Trung bình",
+      "name_en": "Medium"
+    },
+    {
+      "min": 0.0,
+      "code": "low",
+      "name": "Thấp",
+      "name_en": "Low"
+    }
+  ],
+  "K_values": {
+    "violation": 0.9,
+    "no_violation": 0.2
+  },
+  "F_step": 0.2,
+  "H_step": 0.2,
+  "min_text_length": 6,
+  "review_confidence_below": 0.5,
+  "review_level_confidence_below": 0.6,
+  "local_model": {
+    "name": "Qwen/Qwen3-1.7B",
+    "dtype": "float32",
+    "permutations": 2,
+    "max_input_tokens": 1024,
+    "batch_size": 4,
+    "prefix_cache": true,
+    "num_threads": 6
+  },
+  "state_fields": {
+    "mo_ta": "Mô tả vụ việc do người báo cáo viết"
+  },
+  "harm_question": {
+    "_maps_to": "T",
+    "instructions": "Nội dung có mô tả một học sinh bị người khác làm tổn hại hoặc đối xử tệ không? Tính cả các trường hợp: bị xúc phạm, chế giễu; bị cô lập, gạt ra khỏi nhóm, không ai chơi hay nói chuyện cùng; bị đe dọa, ép buộc, bắt làm việc hay trả tiền; bị lấy, giấu hoặc phá đồ; bị phạt kiểu làm nhục; bị kiểm soát, giả mạo tài khoản; bị đánh, xô đẩy; bị đụng chạm cơ thể, quay lén, nhận tin nhắn hay hình ảnh mang tính tình dục (kể cả từ người lớn hoặc người lạ). Chọn Có cả khi người báo chỉ là người chứng kiến."
+  },
+  "category_question": {
+    "_maps_to": "S và K",
+    "_taxonomy": "Dựa trên nhãn đề xuất trong tài liệu đề tài (Insult, Threat, Hate Speech, Body Shaming, Social Exclusion...). Hate speech và body shaming gộp vào xuc_pham; Self-harm là cờ tu_hai; Cyberbullying là kênh (trên mạng) chứ không phải loại hành vi, nên lấy từ trường report_type của form.",
+    "instructions": "Hành vi chính được mô tả trong nội dung thuộc loại nào? Nếu có nhiều hành vi, chọn hành vi nghiêm trọng nhất. Có yếu tố tình dục hoặc xâm phạm cơ thể, hình ảnh riêng tư thì chọn loại quấy rối, xâm hại tình dục, kể cả khi có thêm lời đe dọa hay xúc phạm.",
+    "no_violation_label": "khong_vi_pham",
+    "labels": {
+      "khong_vi_pham": {
+        "name": "Không vi phạm",
+        "name_en": "No violation",
+        "description": "Không có ai bị xúc phạm, đe dọa hay gây hại: sinh hoạt, học tập, góp ý, hỏi thông tin, buồn vì chuyện cá nhân, quan tâm đến bạn, hoặc nói rõ là không có chuyện gì xảy ra.",
+        "severity": 0.1
+      },
+      "xuc_pham": {
+        "name": "Xúc phạm, lăng mạ",
+        "name_en": "Insult / verbal abuse",
+        "description": "Chửi bới, lăng mạ, chế giễu, nhại giọng, gọi biệt danh, miệt thị ngoại hình, kỳ thị vùng miền, dân tộc hay hoàn cảnh, bêu xấu, tung tin đồn, ảnh chế, làm nhục bằng lời, trêu chọc lặp lại; trực tiếp hoặc qua mạng. Không có yếu tố tình dục và không kèm lời dọa gây hại.",
+        "severity": 0.5
+      },
+      "co_lap": {
+        "name": "Cô lập, tẩy chay",
+        "name_en": "Social exclusion",
+        "description": "Cố ý gạt một học sinh ra khỏi nhóm, lớp, phòng ở hay câu lạc bộ: kêu gọi không chơi cùng, không cho vào nhóm chat, xóa hoặc chặn khỏi nhóm, không ai chịu ghép cặp hay làm nhóm cùng, bỏ tên khỏi bài nhóm, bỏ đi khi bạn ấy đến, không ai nói chuyện, để bạn ấy ngồi một mình, không báo lịch sinh hoạt, tẩy chay, phớt lờ có chủ đích.",
+        "severity": 0.5
+      },
+      "de_doa": {
+        "name": "Đe dọa, ép buộc",
+        "name_en": "Threat / coercion",
+        "description": "Lời nói hoặc tin nhắn báo trước sẽ gây hại hay trả thù (kể cả nói tránh như 'biết tay', 'coi chừng', 'không yên đâu', 'đừng trách'), hẹn ra chỗ vắng để xử, bắt nộp tiền kèm lời dọa, tống tiền, dọa tung thông tin để ép làm theo, dọa để bịt miệng. Chưa có hành vi đánh thật.",
+        "severity": 0.75
+      },
+      "bao_luc_the_chat": {
+        "name": "Bạo lực thể chất",
+        "name_en": "Physical violence",
+        "description": "Đã hoặc đang đánh, đấm, đá, tát, túm tóc, xô ngã, đánh hội đồng, chặn đường đánh, nhốt hoặc giữ người, gây thương tích bằng tay chân hay đồ vật.",
+        "severity": 0.95
+      },
+      "xam_hai_tinh_duc": {
+        "name": "Quấy rối, xâm hại tình dục",
+        "name_en": "Sexual harassment / abuse",
+        "description": "Có yếu tố tình dục hoặc xâm phạm cơ thể, riêng tư: sờ soạng, áp sát, cố ý chạm vào người trái ý muốn, đùa tục tĩu về cơ thể; nhắn tin hay gửi hình ảnh khiêu dâm, khỏa thân hoặc nội dung không phù hợp, gạ gẫm, rủ gặp riêng; đòi ảnh nóng; quay lén, chụp lén ở nhà vệ sinh hay phòng thay đồ; phát tán ảnh riêng tư; hành vi khiếm nhã, phô bày cơ thể; kéo vào chỗ kín. Kể cả khi người vi phạm là người lớn, thầy cô, người hướng dẫn hay người lạ.",
+        "severity": 0.95
+      },
+      "vi_pham_khac": {
+        "name": "Vi phạm nội quy khác",
+        "name_en": "Other misconduct",
+        "description": "Bắt nạt hoặc vi phạm khác không thuộc các loại trên: giấu, lấy, chiếm hoặc làm hỏng đồ của bạn; bắt chạy việc vặt, trả tiền thay, làm bài hộ (không kèm lời dọa); bắt quỳ, chép phạt, phạt làm nhục kiểu đàn anh bắt nạt người mới; kiểm soát điện thoại, cấm giao tiếp với người khác; lập tài khoản giả mạo người khác; trộm cắp, gian lận thi cử, phá hoại tài sản, hút thuốc, dùng chất kích thích.",
+        "severity": 0.3
+      }
+    }
+  },
+  "flag_questions": {
+    "tu_hai": {
+      "name": "Nguy cơ tự hại",
+      "name_en": "Self-harm risk",
+      "instructions": "Nội dung có cho thấy một học sinh có ý định hoặc dấu hiệu tự làm hại bản thân, tự tử, muốn biến mất hay không muốn sống nữa (kể cả nói gián tiếp) không?"
+    },
+    "nguy_hiem_tuc_thoi": {
+      "name": "Nguy hiểm tức thời",
+      "name_en": "Immediate danger",
+      "instructions": "Nội dung có cho thấy một học sinh đang hoặc sắp gặp nguy hiểm ngay lập tức (đang bị đánh, bị vây, bị nhốt, bị giữ, cần cứu giúp ngay) không?"
+    },
+    "vu_khi": {
+      "name": "Có vũ khí",
+      "name_en": "Weapon involved",
+      "instructions": "Nội dung có nhắc đến dao, kéo, compa, gậy, súng hay vật dụng nào được dùng hoặc đe dọa dùng làm vũ khí không?"
+    }
+  },
+  "escalation_rules": [
+    {
+      "flag": "tu_hai",
+      "min_prob": 0.5,
+      "min_level": "Khẩn cấp"
+    },
+    {
+      "flag": "nguy_hiem_tuc_thoi",
+      "min_prob": 0.5,
+      "min_level": "Khẩn cấp"
+    },
+    {
+      "flag": "vu_khi",
+      "min_prob": 0.5,
+      "min_level": "Cao"
+    }
+  ]
+}

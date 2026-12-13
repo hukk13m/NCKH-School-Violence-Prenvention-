@@ -1,48 +1,53 @@
-import requests
 import logging
+
+import requests
+from django.conf import settings
+
+from cases.choices import LEVEL_RANK
+
+from .explain import STEP, level_for, weighted_score
 
 logger = logging.getLogger(__name__)
 
-SVPS_API_URL = "http://127.0.0.1:9000"
 
-def analyze_case_risk(text: str, frequency_count: int = 1, history_count: int = 0) -> dict:
+def analyze_case_risk(text: str, frequency_count: int = 1, history_count: int = 0,
+                      timeout: float = 8.0, keyword_score: float | None = None,
+                      min_level: str | None = None, min_level_reasons: list[str] | None = None) -> dict:
     """
-    Calls the SVPS Risk API microservice via HTTP POST /analyze.
-    Provides automatic graceful fallback if the AI microservice is not reachable.
+    Gọi server AI (POST /analyze). Server không phản hồi thì trả kết quả dự phòng.
+    keyword_score: K từ từ điển từ khóa; min_level / min_level_reasons: mức tối thiểu theo luật (SOS, từ khóa).
     """
+    reasons = list(min_level_reasons or [])
     try:
         response = requests.post(
-            f"{SVPS_API_URL}/analyze",
+            f"{settings.SVPS_API_URL}/analyze",
+            headers={"X-API-Key": settings.SVPS_API_KEY},
             json={
                 "text": text or "",
                 "frequency_count": max(1, int(frequency_count or 1)),
-                "history_count": max(0, int(history_count or 0))
+                "history_count": max(0, int(history_count or 0)),
+                "keyword_score": keyword_score,
+                "min_level": min_level,
+                "min_level_reasons": reasons,
             },
-            timeout=8.0
+            timeout=timeout
         )
         if response.status_code == 200:
             return response.json()
         else:
-            logger.warning(f"SVPS Risk API returned status {response.status_code}: {response.text}")
+            logger.warning("SVPS Risk API trả về mã %s: %s", response.status_code, response.text[:300])
     except Exception as e:
-        logger.warning(f"Unable to reach SVPS Risk API at {SVPS_API_URL}: {e}. Triggering fallback.")
+        logger.warning("Không gọi được SVPS Risk API tại %s: %s. Dùng kết quả dự phòng.", settings.SVPS_API_URL, e)
 
-    # Rule-based Fallback
-    f = min(frequency_count * 0.2, 1.0)
-    h = min(history_count * 0.2, 1.0)
-    t = 0.50
-    s = 0.50
-    k = 0.50
-    score = round(0.35 * t + 0.20 * s + 0.15 * k + 0.15 * f + 0.15 * h, 3)
-    
-    if score >= 0.80:
-        level = "Khẩn cấp"
-    elif score >= 0.65:
-        level = "Cao"
-    elif score >= 0.35:
-        level = "Trung bình"
-    else:
-        level = "Thấp"
+    # Kết quả dự phòng khi server AI không phản hồi: T, S trung tính; K (từ khóa), F, H và luật nâng mức tính thật
+    f = min(frequency_count * STEP, 1.0)
+    h = min(history_count * STEP, 1.0)
+    t = s = 0.50
+    k = 0.50 if keyword_score is None else keyword_score
+    score = weighted_score(t, s, k, f, h)
+    level = level_for(score)
+    if min_level in LEVEL_RANK and LEVEL_RANK[min_level] > LEVEL_RANK[level]:
+        level = min_level
 
     return {
         "T": t,
@@ -51,21 +56,24 @@ def analyze_case_risk(text: str, frequency_count: int = 1, history_count: int = 
         "F": f,
         "H": h,
         "risk_score": score,
-        "risk_level": level,
-        "severity_label": "Chờ xác minh",
-        "model_version": "fallback-rule-v1"
+        "risk_level_code": level,
+        "escalated_by": reasons,
+        "category": None,  # chưa phân loại: AI không phản hồi
+        "model_version": "fallback-rule-v1",
+        "engine": "fallback",
     }
 
-def generate_recommendation(risk_level: str, severity_label: str, risk_score: float) -> str:
+def generate_recommendation(risk_level: str, label: str, risk_score: float) -> str:
     """
-    Generates actionable intervention advice based on Explainable AI risk level.
+    Khuyến nghị xử lý theo mức nguy cơ. risk_level là mã (low/medium/high/critical);
+    label là tên loại hành vi để hiển thị.
     """
-    s_label = severity_label or "hành vi vi phạm"
-    if risk_level == "Khẩn cấp" or risk_score >= 0.80:
-        return f"[KHẨN CẤP - Điểm: {risk_score:.2f}] Phát hiện dấu hiệu {s_label} mức độ nghiêm trọng. Đội An ninh & Cố vấn học tập cần lập tức can thiệp và bảo vệ an toàn cho học sinh."
-    elif risk_level in ["Cao", "Nguy cơ cao"] or risk_score >= 0.65:
+    s_label = (label or "hành vi vi phạm").lower()
+    if risk_level == "critical" or risk_score >= 0.80:
+        return f"[KHẨN CẤP - Điểm: {risk_score:.2f}] Phát hiện dấu hiệu {s_label} mức độ nghiêm trọng. Đội An ninh và Cố vấn học tập cần lập tức can thiệp và bảo vệ an toàn cho học sinh."
+    elif risk_level == "high" or risk_score >= 0.65:
         return f"[NGUY CƠ CAO - Điểm: {risk_score:.2f}] Ghi nhận dấu hiệu {s_label}. Đề nghị Cố vấn học tập và Phòng Công tác Sinh viên (CTSV) gặp trực tiếp sinh viên xác minh trong 24 giờ."
-    elif risk_level in ["Trung bình"] or risk_score >= 0.35:
+    elif risk_level == "medium" or risk_score >= 0.35:
         return f"[TRUNG BÌNH - Điểm: {risk_score:.2f}] Vụ việc liên quan {s_label}. Cần theo dõi diễn biến và kết nối chuyên viên tâm lý hỗ trợ giải tỏa căng thẳng nếu cần."
     else:
         return f"[MỨC ĐỘ THẤP - Điểm: {risk_score:.2f}] Phản ánh {s_label} chưa có dấu hiệu nguy hiểm tức thời. Hồ sơ đã được lưu trữ vào hệ thống theo dõi định kỳ."

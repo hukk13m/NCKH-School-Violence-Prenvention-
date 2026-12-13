@@ -60,6 +60,20 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Font đóng gói sẵn (lấy từ Flutter SDK, đủ chữ tiếng Việt) để không phải tải từ Google khi mở trang
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-regular.ttf
+        - asset: assets/fonts/Roboto-italic.ttf
+          style: italic
+        - asset: assets/fonts/Roboto-medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-bold.ttf
+          weight: 700
+        - asset: assets/fonts/Roboto-black.ttf
+          weight: 900
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

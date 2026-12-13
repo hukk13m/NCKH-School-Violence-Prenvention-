@@ -3,7 +3,7 @@
 
 {% block content %}
 <div class="container-fluid" style="padding: 20px;">
-    
+
     <div class="row mb-4">
         <div class="col-12">
             <div class="card card-primary card-outline">
@@ -71,10 +71,10 @@
     let statusChart = null;
 
     function renderCharts(data) {
-        // Priority Chart (Pie)
+
         const priorityLabels = data.priority.map(item => item.priority || 'Chưa phân loại');
         const priorityData = data.priority.map(item => item.count);
-        
+
         const priorityCtx = document.getElementById('priorityChart').getContext('2d');
         if (priorityChart) priorityChart.destroy();
         priorityChart = new Chart(priorityCtx, {
@@ -88,7 +88,6 @@
             }
         });
 
-        // Status Chart (Bar)
         const statusLabels = data.status.map(item => item.status || 'Khác');
         const statusData = data.status.map(item => item.count);
 
@@ -129,7 +128,6 @@
 
     document.getElementById('filter_btn').addEventListener('click', fetchData);
 
-    // Initial load
     fetchData();
 </script>
 {% endblock %}
