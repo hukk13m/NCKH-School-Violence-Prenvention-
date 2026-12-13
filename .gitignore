@@ -1,0 +1,11 @@
+# Môi trường Python và file biên dịch: mỗi máy tự tạo (pip install -r requirements.txt)
+venv/
+__pycache__/
+*.pyc
+
+# Bí mật, chỉ để trên máy
+.env
+
+# Dữ liệu sinh ra khi chạy
+backend/media/
+front-end/build/

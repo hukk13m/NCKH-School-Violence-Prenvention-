@@ -87,7 +87,6 @@ LEGACY_LEVEL = {"critical": "critical", "khẩn cấp": "critical", "high": "hig
 LEGACY_STATUS = {"new": "new", "in progress": "in_progress", "escalated": "escalated",
                  "resolved": "resolved", "closed": "closed"}
 LEGACY_REPORT_TYPE = {"sos": "sos", "báo cáo giảng viên": "staff_report"}  # còn lại -> report
-LEGACY_ASSIGNMENT = {"pending": "pending", "in progress": "in_progress", "completed": "completed"}
 
 
 def _norm(value):

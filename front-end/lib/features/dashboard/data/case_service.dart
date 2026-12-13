@@ -80,8 +80,6 @@ class CaseModel {
         if (accusedDescription.isNotEmpty) '"$accusedDescription" (ghi tay)',
       ].join(', ');
 
-  bool get hasPeople => victim != null || accused.isNotEmpty || accusedDescription.isNotEmpty;
-
   /// AI chưa có kết quả cho vụ này.
   bool get aiPending => aiStatus == 'pending';
 
@@ -105,7 +103,7 @@ class CaseModel {
     required this.createdAt,
     this.reporterName = 'Ẩn danh',
     this.reporterId = '',
-    this.riskScore = 0.5,
+    this.riskScore = 0.0,
     this.aiRecommendation = '',
     this.isAnonymous = false,
     this.toxicityScore = 0.0,
@@ -138,51 +136,6 @@ class CaseModel {
     this.history = const [],
   });
 
-  /// Bản sao chỉ đổi trạng thái (giữ nguyên toàn bộ dữ liệu AI).
-  CaseModel copyWithStatus(String newStatus) => CaseModel(
-        id: id,
-        reportType: reportType,
-        incidentType: incidentType,
-        priority: priority,
-        location: location,
-        description: description,
-        status: newStatus,
-        createdAt: createdAt,
-        reporterName: reporterName,
-        reporterId: reporterId,
-        riskScore: riskScore,
-        aiRecommendation: aiRecommendation,
-        isAnonymous: isAnonymous,
-        toxicityScore: toxicityScore,
-        sentimentScore: sentimentScore,
-        keywordScore: keywordScore,
-        frequencyScore: frequencyScore,
-        historyScore: historyScore,
-        riskLevel: riskLevel,
-        aiCategory: aiCategory,
-        modelVersion: modelVersion,
-        evidences: evidences,
-        aiConfidence: aiConfidence,
-        aiNeedsReview: aiNeedsReview,
-        aiLevelConfidence: aiLevelConfidence,
-        aiLevelProbabilities: aiLevelProbabilities,
-        aiProbabilities: aiProbabilities,
-        aiFlags: aiFlags,
-        aiEscalatedBy: aiEscalatedBy,
-        aiEngine: aiEngine,
-        aiStatus: aiStatus,
-        victim: victim,
-        accused: accused,
-        accusedDescription: accusedDescription,
-        scoreExplanations: scoreExplanations,
-        priorityConfirmed: priorityConfirmed,
-        priorityConfirmedBy: priorityConfirmedBy,
-        priorityConfirmedAt: priorityConfirmedAt,
-        keywords: keywords,
-        aiContextBasis: aiContextBasis,
-        history: history,
-      );
-
   factory CaseModel.fromJson(Map<String, dynamic> json) {
     return CaseModel(
       id: json['id'] as int? ?? 0,
@@ -195,7 +148,7 @@ class CaseModel {
       createdAt: json['created_at'] as String? ?? '',
       reporterName: json['reporter_name'] as String? ?? 'Ẩn danh',
       reporterId: json['reporter_id'] as String? ?? '',
-      riskScore: (json['risk_score'] as num?)?.toDouble() ?? 0.45,
+      riskScore: (json['risk_score'] as num?)?.toDouble() ?? 0.0,
       aiRecommendation: json['ai_recommendation'] as String? ?? '',
       isAnonymous: json['is_anonymous'] as bool? ?? false,
       toxicityScore: (json['toxicity_score'] as num?)?.toDouble() ?? 0.0,

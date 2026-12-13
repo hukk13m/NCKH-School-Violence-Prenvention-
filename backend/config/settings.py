@@ -197,9 +197,9 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+# Bản web Flutter do serve_flutter_web (config/urls.py) phục vụ, không đưa vào static của Django
 STATICFILES_DIRS = [
     BASE_DIR / 'static',
-    BASE_DIR.parent / 'front-end' / 'build' / 'web',
 ]
 
 # Default primary key field type

@@ -247,7 +247,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                   const Column(
                                     children: [
                                       Text(
-                                        'Hotline: 1900 6868  •  Email: hotro@safety.edu.vn',
+                                        'Liên hệ hỗ trợ: Phòng Công tác Sinh viên',
                                         style: TextStyle(fontSize: 12, color: Colors.white70),
                                       ),
                                       SizedBox(height: 3),
@@ -1002,7 +1002,7 @@ class _AuthScreenState extends State<AuthScreen> {
     return const Column(
       children: [
         Text(
-          'Hotline: 1900 6868  •  Email: hotro@safety.edu.vn',
+          'Liên hệ hỗ trợ: Phòng Công tác Sinh viên',
           style: TextStyle(fontSize: 11.5, color: Colors.white70),
         ),
         SizedBox(height: 3),

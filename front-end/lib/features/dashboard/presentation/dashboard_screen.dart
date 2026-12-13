@@ -46,10 +46,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isAnonymous = false;
   AppStrings get s => AppLanguage.instance.s;
 
-  String _userFullName = 'Anh Ly';
-  String _userEmail = 'anh.ly086@university.edu';
-  String _userIdCode = 'anh.ly086';
-  String _userDepartment = 'Faculty of Information Systems';
+  // Thông tin thật được nạp từ phiên đăng nhập
+  String _userFullName = '';
+  String _userEmail = '';
+  String _userIdCode = '';
+  String _userDepartment = '';
   String _userRole = 'Sinh viên';
 
   bool _isVietnamese = true;
@@ -126,7 +127,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _userFullName = args.fullName;
           _userEmail = args.email;
           _userIdCode = args.userId;
-          _userDepartment = args.department ?? 'Khoa Công nghệ Thông tin';
+          _userDepartment = args.department ?? '';
           _userRole = args.role == AuthRole.teacher ? 'Giảng viên' : 'Sinh viên';
         });
         _fetchHistory();
@@ -2752,7 +2753,7 @@ Widget _buildChatPanel() {
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Hotline hỗ trợ: 1900 6868  •  Email: hotro@safety.edu.vn  •  Trực tuyến 24/7',
+                            'Liên hệ hỗ trợ: Phòng Công tác Sinh viên',
                             style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
                           ),
                         ],

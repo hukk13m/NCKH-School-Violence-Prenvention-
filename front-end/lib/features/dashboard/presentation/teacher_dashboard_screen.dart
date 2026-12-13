@@ -27,10 +27,11 @@ class TeacherDashboardScreen extends StatefulWidget {
 class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   int _selectedIndex = 0;
 
-  String _userFullName = 'Trần Anh';
-  String _userEmail = 'teacher@school.edu';
-  String _userIdCode = 'GV-2026';
-  String _userDepartment = 'Khoa Công nghệ Thông tin';
+  // Thông tin thật được nạp từ phiên đăng nhập
+  String _userFullName = '';
+  String _userEmail = '';
+  String _userIdCode = '';
+  String _userDepartment = '';
   String _userRole = 'Giảng viên';
 
   bool _initializedUser = false;
