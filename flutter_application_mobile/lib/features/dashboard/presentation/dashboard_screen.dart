@@ -1,16 +1,33 @@
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:map_location_picker/map_location_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../../../core/config/api_config.dart';
+import '../../../core/i18n/app_strings.dart';
+import '../../../core/i18n/language_controller.dart';
 import '../../auth/domain/auth_models.dart';
+import '../../chat/presentation/counseling_hub_screen.dart';
+import '../../chat/presentation/counselor_chat_screen.dart';
 import '../../sos/data/sos_offline_queue.dart';
+import '../../sos/data/sos_user_store.dart';
 import '../../sos/presentation/sos_entry_screen.dart';
+import '../../sos/services/cadebot_voice_service.dart';
 import '../data/case_service.dart';
+import '../services/audio_recorder_service.dart';
+import 'account_tab.dart';
+import 'dashboard_nav_bar.dart';
+import 'home_tab.dart';
+import 'notifications_tab.dart';
+import 'report_classification_section.dart';
 import 'web_utils.dart';
+
+enum _ReportListFilter { all, submitted, resolved, sos }
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -22,36 +39,63 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen>
     with SingleTickerProviderStateMixin {
   int _selectedIndex = 0;
+  int _mobileTabIndex = 0;
   int? _hoveredIndex;
+  final ValueNotifier<int> _mobileUiNotifier = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _mobileUiNotifier.value++;
+  }
 
   final CaseService _caseService = CaseService();
+  final AudioRecorderService _audioRecorder = AudioRecorderService();
   final List<UploadedFile> _uploadedFiles = [];
   List<CaseModel> _historyCases = [];
+  List<NotificationModel> _notifications = [];
+  int _unreadNotifCount = 0;
   bool _isLoadingHistory = false;
   bool _isSubmitting = false;
+  bool _isAnonymous = false;
+  bool _isTrackingAnon = false;
   bool _initializedArgs = false;
 
   final TextEditingController _reportController = TextEditingController(
     text: '',
   );
   final TextEditingController _locationController = TextEditingController(
-    text: 'Phòng 302, Tòa A',
+    text: '',
+  );
+  final TextEditingController _trackCodeController = TextEditingController(
+    text: '',
   );
 
   // Coordinates come from the map picker and are cleared as soon as the user
   // edits the location text by hand, so a stale pin is never submitted.
   PickedLocation? _pickedLocation;
   String? _pickedDisplay;
+  String _incidentCategory = MobileIncidentTypes.autoDetect;
+  ReportPeople _reportPeople = ReportPeople.empty;
 
   // User Profile State
-  String _userFullName = 'Nguyễn Đình Huy';
-  String _userEmail = 'huy.nd@uel.edu.vn';
-  String _userIdCode = 'K214141573';
+  String _authUserId = '';
+  String _userFullName = 'Người dùng UEL';
+  String _userEmail = 'user@uel.edu.vn';
+  String _userIdCode = '';
   String _userDepartment = 'Khoa Kinh tế';
   String _userRole = 'Sinh viên UEL';
 
-  bool _isVietnamese = true;
-  final bool _hasNotification = true;
+  String get _effectiveUserId =>
+      _authUserId.trim().isNotEmpty ? _authUserId.trim() : _userIdCode.trim();
+
+  _ReportListFilter _reportFilter = _ReportListFilter.all;
+
+  bool get _isVietnamese => LanguageController.instance.isVietnamese;
+  bool get _isTeacherRole =>
+      _userRole.toLowerCase().contains('giảng') ||
+      _userRole.toLowerCase().contains('teacher');
+  bool get _hasNotification => _unreadNotifCount > 0;
   bool _isLoggedIn = true;
 
   // Audio Recording State
@@ -101,6 +145,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
     _fetchHistory();
+    _fetchNotifications();
     _flushSosQueue();
   }
 
@@ -117,24 +162,127 @@ class _DashboardScreenState extends State<DashboardScreen>
             _userFullName = args.email.split('@').first;
           }
           if (args.email.isNotEmpty) _userEmail = args.email;
-          _userIdCode = args.userId.isNotEmpty ? args.userId : _userIdCode;
+          if (args.userId.isNotEmpty) {
+            _authUserId = args.userId.trim();
+            _userIdCode = args.userId;
+          }
           _userRole = args.role == AuthRole.teacher
               ? 'Giảng viên UEL'
               : 'Sinh viên UEL';
+          // Lưu để SOS nền có thể mở khi app bị thoát.
+          SosUserStore().save(userId: _effectiveUserId, userName: _userFullName);
         });
+        _fetchHistory();
+        _fetchNotifications();
       }
       _initializedArgs = true;
     }
   }
 
   Future<void> _openSos() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final result = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
         builder: (_) =>
-            SosEntryScreen(userId: _userIdCode, userName: _userFullName),
+            SosEntryScreen(userId: _effectiveUserId, userName: _userFullName),
+      ),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      setState(() {
+        _mobileTabIndex = result.clamp(0, 4).toInt();
+        if (_mobileTabIndex == 2) _mobileTabIndex = 0;
+        _selectedIndex = result == 1 ? 2 : 0;
+      });
+      if (_mobileTabIndex == 3) _fetchNotifications();
+    }
+    _fetchHistory();
+  }
+
+  Future<void> _openCreateReportScreen(AppDashboardStrings strings) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ListenableBuilder(
+          listenable: Listenable.merge([
+            _mobileUiNotifier,
+            LanguageController.instance,
+          ]),
+          builder: (ctx, _) {
+            final currentStrings = AppDashboardStrings(
+              LanguageController.instance.locale,
+            );
+            return Scaffold(
+              backgroundColor: const Color(0xFFF5F9FF),
+              appBar: AppBar(
+                backgroundColor: const Color(0xFF0D4D8A),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                title: Text(
+                  currentStrings.createReportTitle,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: _buildReportPanel(currentStrings),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
     if (mounted) _fetchHistory();
+  }
+
+  Future<void> _openCounselingHub() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CounselingHubScreen(
+          userId: _effectiveUserId,
+          isTeacherOrCounselor: _isTeacherRole,
+        ),
+      ),
+    );
+    _fetchHistory();
+    _fetchNotifications();
+  }
+
+  void _openCaseChat(int caseId, {String? anonymousCode}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CounselorChatScreen(
+          caseId: caseId,
+          userId: _effectiveUserId,
+          anonymousCode: anonymousCode,
+          isTeacherOrCounselor: _isTeacherRole,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _fetchNotifications() async {
+    try {
+      final res = await _caseService.fetchNotifications(
+        userId: _effectiveUserId.isEmpty ? null : _effectiveUserId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _notifications = res.items;
+        _unreadNotifCount = res.unreadCount;
+      });
+    } catch (_) {}
   }
 
   Future<void> _flushSosQueue() async {
@@ -146,9 +294,19 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _fetchHistory() async {
+    final uid = _effectiveUserId;
+    if (uid.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _historyCases = [];
+          _isLoadingHistory = false;
+        });
+      }
+      return;
+    }
     setState(() => _isLoadingHistory = true);
     try {
-      final cases = await _caseService.fetchCases();
+      final cases = await _caseService.fetchCases(userId: uid);
       if (mounted) {
         setState(() {
           _historyCases = cases;
@@ -195,52 +353,96 @@ class _DashboardScreenState extends State<DashboardScreen>
     _locationController.removeListener(_onLocationTextChanged);
     _reportController.dispose();
     _locationController.dispose();
+    _trackCodeController.dispose();
     _pulseController.dispose();
     if (_isListening) _speechToText.stop();
-    if (_isRecordingAudio) stopAudioRecordingWeb();
+    if (_isRecordingAudio) {
+      _audioRecorder.cancel();
+      _isRecordingAudio = false;
+    }
+    _mobileUiNotifier.dispose();
+    _audioRecorder.dispose();
     super.dispose();
   }
 
-  // Audio Recording Toggle (Top Option Card -> Saves .webm audio file into _uploadedFiles)
+  // Ghi âm bằng chứng thành file .m4a để đính kèm báo cáo.
   Future<void> _toggleAudioRecording() async {
     if (_isRecordingAudio) {
-      stopAudioRecordingWeb();
-      setState(() => _isRecordingAudio = false);
+      await _stopAudioRecording();
     } else {
-      final success = await startAudioRecordingWeb((name, blobUrl) {
-        if (mounted) {
-          setState(() {
-            _isRecordingAudio = false;
-            _uploadedFiles.add(
-              UploadedFile(
-                name: name,
-                size: 'Audio webm',
-                isAudio: true,
-                blobUrl: blobUrl,
-              ),
-            );
-          });
-          _showSuccessSnack('Đã ghi âm và lưu file: $name');
-        }
-      });
-      if (success) {
-        setState(() => _isRecordingAudio = true);
-        _showInfoSnack(
-          'Đang ghi âm giọng nói... Bấm lại nút để dừng và lưu file.',
-        );
-      } else {
-        _showErrorSnack(
-          'Không thể truy cập Microphone. Vui lòng cấp quyền trong trình duyệt.',
-        );
-      }
+      await _startAudioRecording();
     }
+  }
+
+  Future<void> _startAudioRecording() async {
+    // Service nhận diện giọng nói đang giữ micro; tạm nhường lại để ghi âm.
+    await CadeBotVoiceService().pauseVoiceListening();
+    // Chờ Android giải phóng AudioRecord trước khi recorder mở micro.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+
+    final bool started;
+    try {
+      started = await _audioRecorder.start();
+    } catch (e) {
+      await CadeBotVoiceService().resumeVoiceListening();
+      if (mounted) _showErrorSnack('Không thể bắt đầu ghi âm: $e');
+      return;
+    }
+
+    if (!mounted) {
+      await CadeBotVoiceService().resumeVoiceListening();
+      return;
+    }
+    if (!started) {
+      await CadeBotVoiceService().resumeVoiceListening();
+      _showErrorSnack(
+        'Không thể truy cập Microphone. Vui lòng cấp quyền micro cho ứng dụng.',
+      );
+      return;
+    }
+
+    setState(() => _isRecordingAudio = true);
+    _showInfoSnack(
+      'Đang ghi âm giọng nói... Bấm lại nút để dừng và lưu file.',
+    );
+  }
+
+  Future<void> _stopAudioRecording() async {
+    final recorded = await _audioRecorder.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await CadeBotVoiceService().resumeVoiceListening();
+
+    if (!mounted) return;
+    setState(() => _isRecordingAudio = false);
+
+    if (recorded == null) {
+      _showErrorSnack('Không lưu được file ghi âm. Vui lòng thử lại.');
+      return;
+    }
+
+    setState(() {
+      _uploadedFiles.add(
+        UploadedFile(
+          name: recorded.name,
+          size: 'Bản ghi âm',
+          isAudio: true,
+          path: recorded.path,
+          blobUrl: recorded.blobUrl,
+        ),
+      );
+    });
+    _showSuccessSnack('Đã ghi âm và lưu file: ${recorded.name}');
   }
 
   // Speech-to-Text: Converts Voice directly real-time inside TextField
   Future<void> _toggleSTT() async {
     if (!_speechEnabled) {
       _showErrorSnack(
-        'Trình duyệt không hỗ trợ Nhận dạng giọng nói (STT). Hãy dùng Google Chrome hoặc Microsoft Edge.',
+        kIsWeb
+            ? 'Trình duyệt không hỗ trợ Nhận dạng giọng nói (STT). Hãy dùng Google Chrome hoặc Microsoft Edge.'
+            : (_isVietnamese
+                  ? 'Thiết bị chưa cấp quyền micro hoặc không hỗ trợ nhận dạng giọng nói (STT).'
+                  : 'Microphone permission is missing or Speech-to-Text is unavailable on this device.'),
       );
       return;
     }
@@ -311,18 +513,133 @@ class _DashboardScreenState extends State<DashboardScreen>
     _pickedDisplay = null;
   }
 
-  // Camera Capture
-  void _captureImage() {
-    captureImageWeb((name, size, bytes) {
+  // Xin quyền camera (và micro nếu quay video) trước khi mở camera hệ thống.
+  Future<bool> _ensureCameraPermissions({required bool needAudio}) async {
+    final cameraStatus = await Permission.camera.request();
+    if (!cameraStatus.isGranted) {
       if (mounted) {
-        setState(
-          () => _uploadedFiles.add(
-            UploadedFile(name: name, size: _formatBytes(size), bytes: bytes),
-          ),
+        _showPermissionError(
+          label: 'camera',
+          permanentlyDenied: cameraStatus.isPermanentlyDenied,
         );
-        _showSuccessSnack('Đã thêm ảnh chụp: $name');
       }
-    });
+      return false;
+    }
+
+    if (needAudio) {
+      final micStatus = await Permission.microphone.request();
+      if (!micStatus.isGranted) {
+        if (mounted) {
+          _showPermissionError(
+            label: 'micro',
+            permanentlyDenied: micStatus.isPermanentlyDenied,
+          );
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _showPermissionError({
+    required String label,
+    required bool permanentlyDenied,
+  }) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          permanentlyDenied
+              ? 'Quyền $label đã bị từ chối vĩnh viễn. Vui lòng bật lại trong Cài đặt thiết bị.'
+              : 'Bạn cần cấp quyền $label để sử dụng tính năng này.',
+        ),
+        behavior: SnackBarBehavior.floating,
+        action: permanentlyDenied
+            ? SnackBarAction(label: 'Cài đặt', onPressed: openAppSettings)
+            : null,
+      ),
+    );
+  }
+
+  // Chụp ảnh bằng camera hệ thống.
+  Future<void> _capturePhoto() async {
+    final granted = await _ensureCameraPermissions(needAudio: false);
+    if (!granted || !mounted) return;
+
+    await CadeBotVoiceService().pauseVoiceListening();
+    if (!mounted) return;
+
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+        maxWidth: 2048,
+      );
+    } catch (e) {
+      if (mounted) _showErrorSnack('Không thể mở camera: $e');
+    } finally {
+      await CadeBotVoiceService().resumeVoiceListening();
+    }
+
+    if (!mounted || picked == null) return;
+    await _addPickedMedia(picked, isVideo: false);
+  }
+
+  // Quay video bằng camera hệ thống, tối đa 2 phút.
+  Future<void> _recordVideo() async {
+    final granted = await _ensureCameraPermissions(needAudio: true);
+    if (!granted || !mounted) return;
+
+    await CadeBotVoiceService().pauseVoiceListening();
+    if (!mounted) return;
+
+    XFile? picked;
+    try {
+      picked = await ImagePicker().pickVideo(
+        source: ImageSource.camera,
+        maxDuration: const Duration(minutes: 2),
+      );
+    } catch (e) {
+      if (mounted) _showErrorSnack('Không thể mở camera quay video: $e');
+    } finally {
+      await CadeBotVoiceService().resumeVoiceListening();
+    }
+
+    if (!mounted || picked == null) return;
+    await _addPickedMedia(picked, isVideo: true);
+  }
+
+  Future<void> _addPickedMedia(XFile picked, {required bool isVideo}) async {
+    final length = await picked.length();
+    Uint8List? bytes;
+    if (kIsWeb) {
+      try {
+        bytes = await picked.readAsBytes();
+      } catch (_) {
+        bytes = null;
+      }
+    }
+
+    var name = picked.name.trim();
+    if (name.isEmpty || !name.contains('.')) {
+      final dot = picked.path.lastIndexOf('.');
+      final ext = dot >= 0 ? picked.path.substring(dot) : (isVideo ? '.mp4' : '.jpg');
+      name =
+          'camera_${DateTime.now().millisecondsSinceEpoch}$ext';
+    }
+    if (!mounted) return;
+
+    setState(
+      () => _uploadedFiles.add(
+        UploadedFile(
+          name: name,
+          size: _formatBytes(length),
+          bytes: bytes,
+          path: kIsWeb ? null : picked.path,
+        ),
+      ),
+    );
+    _showSuccessSnack('Đã thêm tệp: $name');
   }
 
   // File Upload
@@ -332,13 +649,15 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     final files = <UploadedFile>[];
     for (final file in picked.where((f) => f.name.isNotEmpty)) {
-      final bytes = await file.readAsBytes();
+      final length = file.lengthSync() ?? await file.length() ?? 0;
       files.add(
         UploadedFile(
           name: file.name,
-          size: _formatBytes(file.lengthSync() ?? bytes.length),
-          bytes: bytes,
-          path: file.path,
+          size: _formatBytes(length),
+          // Trên mobile giữ đường dẫn để gửi bằng multipart, tránh nạp cả
+          // video lớn vào bộ nhớ. Trên web buộc phải đọc bytes.
+          bytes: kIsWeb ? await file.readAsBytes() : null,
+          path: kIsWeb ? null : file.path,
         ),
       );
     }
@@ -385,7 +704,10 @@ class _DashboardScreenState extends State<DashboardScreen>
         _langMenuItem('en', 'English', !_isVietnamese),
       ],
     ).then((val) {
-      if (val != null) setState(() => _isVietnamese = val == 'vi');
+      if (val != null) {
+        LanguageController.instance.setLocale(val == 'vi' ? AppLocale.vi : AppLocale.en);
+        setState(() {});
+      }
     });
   }
 
@@ -423,33 +745,43 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  // Notification popup
-  void _showNotificationPopup(BuildContext ctx) {
-    final notifs = [
-      _NotifItem(
-        icon: Icons.check_circle_rounded,
-        color: const Color(0xFF1AA06A),
-        title: 'Báo cáo #1023 đã được phê duyệt',
-        time: '10 phút trước',
-      ),
-      _NotifItem(
-        icon: Icons.info_rounded,
-        color: const Color(0xFF0B6EDB),
-        title: 'Hệ thống bảo trì lúc 02:00 AM',
-        time: '1 giờ trước',
-      ),
-      _NotifItem(
-        icon: Icons.warning_amber_rounded,
-        color: const Color(0xFFF77B32),
-        title: 'Sự cố khu A cần xử lý ngay',
-        time: 'Hôm qua',
-      ),
-    ];
+  // Notification popup (tải từ API /api/communications/notifications/)
+  Future<void> _showNotificationPopup(BuildContext ctx) async {
+    await _fetchNotifications();
+    if (!ctx.mounted) return;
+    final strings = AppDashboardStrings(LanguageController.instance.locale);
 
-    if (_notifKey.currentContext != null) {
-      final rb = _notifKey.currentContext!.findRenderObject() as RenderBox;
-      final overlay =
-          Navigator.of(ctx).overlay!.context.findRenderObject() as RenderBox;
+    IconData iconFor(String type) {
+      if (type.contains('urgent') || type.contains('sos')) {
+        return Icons.warning_amber_rounded;
+      }
+      if (type.contains('high')) return Icons.priority_high_rounded;
+      if (type.contains('status')) return Icons.check_circle_rounded;
+      return Icons.notifications_rounded;
+    }
+
+    Color colorFor(String type) {
+      if (type.contains('urgent') || type.contains('sos')) {
+        return const Color(0xFFCF3C3C);
+      }
+      if (type.contains('high')) return const Color(0xFFD97706);
+      if (type.contains('status')) return const Color(0xFF1AA06A);
+      return const Color(0xFF0B6EDB);
+    }
+
+    Future<void> handleTap(NotificationModel n) async {
+      if (!n.isRead) {
+        await _caseService.markNotificationRead(n.id);
+        await _fetchNotifications();
+      }
+    }
+
+    final notifCtx = _notifKey.currentContext;
+    if (notifCtx != null && notifCtx.mounted) {
+      final rb = notifCtx.findRenderObject() as RenderBox;
+      final overlayState = Navigator.of(ctx).overlay;
+      if (overlayState == null) return;
+      final overlay = overlayState.context.findRenderObject() as RenderBox;
       final pos = RelativeRect.fromRect(
         Rect.fromPoints(
           rb.localToGlobal(Offset.zero, ancestor: overlay),
@@ -464,12 +796,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
         elevation: 10,
         items: [
-          const PopupMenuItem<void>(
+          PopupMenuItem<void>(
             enabled: false,
             height: 40,
             child: Text(
-              'Thông báo',
-              style: TextStyle(
+              strings.notificationsTooltip,
+              style: const TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 15,
                 color: Color(0xFF0A2F5D),
@@ -477,50 +809,71 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
           const PopupMenuDivider(height: 1),
-          ...notifs.map(
-            (n) => PopupMenuItem<void>(
+          if (_notifications.isEmpty)
+            PopupMenuItem<void>(
+              enabled: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: n.color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  strings.notificationsEmpty,
+                  style: const TextStyle(color: Color(0xFF53709F), fontSize: 13),
+                ),
+              ),
+            )
+          else
+            ..._notifications.take(10).map(
+              (n) => PopupMenuItem<void>(
+                onTap: () => handleTap(n),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: colorFor(n.type).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          iconFor(n.type),
+                          color: colorFor(n.type),
+                          size: 19,
+                        ),
                       ),
-                      child: Icon(n.icon, color: n.color, size: 19),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            n.title,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF0A2F5D),
-                              fontWeight: FontWeight.w500,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              n.content,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: const Color(0xFF0A2F5D),
+                                fontWeight: n.isRead
+                                    ? FontWeight.w400
+                                    : FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            n.time,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF8AA5C7),
+                            const SizedBox(height: 2),
+                            Text(
+                              n.createdAt.split('T').first,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF8AA5C7),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       );
     } else {
@@ -530,34 +883,57 @@ class _DashboardScreenState extends State<DashboardScreen>
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          title: const Text(
-            'Thông báo',
-            style: TextStyle(
+          title: Text(
+            strings.notificationsTooltip,
+            style: const TextStyle(
               fontWeight: FontWeight.w800,
               color: Color(0xFF0A2F5D),
             ),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: notifs
-                .map(
-                  (n) => ListTile(
-                    dense: true,
-                    leading: Icon(n.icon, color: n.color),
-                    title: Text(
-                      n.title,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+          content: SizedBox(
+            width: 340,
+            child: _notifications.isEmpty
+                ? Text(
+                    strings.notificationsEmpty,
+                    style: const TextStyle(color: Color(0xFF53709F)),
+                  )
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _notifications
+                            .take(15)
+                            .map(
+                              (n) => ListTile(
+                                dense: true,
+                                onTap: () async {
+                                  await handleTap(n);
+                                  if (dCtx.mounted) Navigator.pop(dCtx);
+                                },
+                                leading: Icon(
+                                  iconFor(n.type),
+                                  color: colorFor(n.type),
+                                ),
+                                title: Text(
+                                  n.content,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: n.isRead
+                                        ? FontWeight.w400
+                                        : FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  n.createdAt.split('T').first,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            )
+                            .toList(),
                       ),
                     ),
-                    subtitle: Text(
-                      n.time,
-                      style: const TextStyle(fontSize: 11),
-                    ),
                   ),
-                )
-                .toList(),
           ),
           actions: [
             TextButton(
@@ -615,26 +991,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                           ),
                         ),
                         const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Tài khoản & Hồ sơ cá nhân',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF0A2F5D),
-                                ),
-                              ),
-                              Text(
-                                'Điều chỉnh thông tin Profile hoặc chuyển tài khoản',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: const Color(0xFF8AA5C7),
-                                ),
-                              ),
-                            ],
+                        const Expanded(
+                          child: Text(
+                            'Tài khoản & Hồ sơ cá nhân',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0A2F5D),
+                            ),
                           ),
                         ),
                         IconButton(
@@ -649,66 +1013,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                     const SizedBox(height: 18),
                     const Divider(height: 1),
                     const SizedBox(height: 18),
-
-                    // Quick Account Selector
-                    const Text(
-                      'Chọn / Chuyển tài khoản nhanh',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0A2F5D),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _accountChoiceChip(
-                          title: 'Nguyễn Đình Huy',
-                          subtitle: 'Sinh viên',
-                          selected: nameCtrl.text == 'Nguyễn Đình Huy',
-                          onTap: () {
-                            setDialogState(() {
-                              nameCtrl.text = 'Nguyễn Đình Huy';
-                              emailCtrl.text = 'huy.nd@uel.edu.vn';
-                              idCtrl.text = 'K214141573';
-                              deptCtrl.text = 'Khoa Kinh tế';
-                              _userRole = 'Sinh viên UEL';
-                            });
-                          },
-                        ),
-                        _accountChoiceChip(
-                          title: 'ThS. Lê Hoàng Nam',
-                          subtitle: 'Giảng viên',
-                          selected: nameCtrl.text == 'ThS. Lê Hoàng Nam',
-                          onTap: () {
-                            setDialogState(() {
-                              nameCtrl.text = 'ThS. Lê Hoàng Nam';
-                              emailCtrl.text = 'nam.lh@uel.edu.vn';
-                              idCtrl.text = 'GV00284';
-                              deptCtrl.text = 'Khoa Luật';
-                              _userRole = 'Giảng viên UEL';
-                            });
-                          },
-                        ),
-                        _accountChoiceChip(
-                          title: 'Đội Hỗ trợ & An ninh',
-                          subtitle: 'Cán bộ',
-                          selected: nameCtrl.text == 'Đội Hỗ trợ & An ninh',
-                          onTap: () {
-                            setDialogState(() {
-                              nameCtrl.text = 'Đội Hỗ trợ & An ninh';
-                              emailCtrl.text = 'hotro@uel.edu.vn';
-                              idCtrl.text = 'CB00102';
-                              deptCtrl.text = 'Phòng An ninh - Quản lý';
-                              _userRole = 'Cán bộ Support';
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
 
                     // Profile Edit Form
                     const Text(
@@ -855,68 +1159,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     Navigator.of(context).pushNamedAndRemoveUntil('/auth', (route) => false);
   }
 
-  Widget _accountChoiceChip({
-    required String title,
-    required String subtitle,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? const Color(0xFF0B6EDB).withValues(alpha: 0.12)
-              : const Color(0xFFF4F8FF),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? const Color(0xFF0B6EDB) : const Color(0xFFE3ECFF),
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.account_circle_outlined,
-              size: 16,
-              color: selected
-                  ? const Color(0xFF0B6EDB)
-                  : const Color(0xFF8AA5C7),
-            ),
-            const SizedBox(width: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: selected
-                        ? const Color(0xFF0B6EDB)
-                        : const Color(0xFF0A2F5D),
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: Color(0xFF8AA5C7),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   // Submit Report
   Future<void> _submitReport() async {
     final desc = _reportController.text.trim();
@@ -932,16 +1174,18 @@ class _DashboardScreenState extends State<DashboardScreen>
       final processedFiles = <UploadedFile>[];
       for (final f in _uploadedFiles) {
         Uint8List? bytes = f.bytes;
-        if (bytes == null && f.blobUrl != null) {
-          try {
-            final res = await http.get(Uri.parse(f.blobUrl!));
-            if (res.statusCode == 200) {
-              bytes = res.bodyBytes;
-            }
-          } catch (_) {}
+        if (bytes == null && (f.path == null || f.path!.isEmpty)) {
+          if (f.blobUrl != null) {
+            try {
+              final res = await http.get(Uri.parse(f.blobUrl!));
+              if (res.statusCode == 200) {
+                bytes = res.bodyBytes;
+              }
+            } catch (_) {}
+          }
         }
-        if (bytes == null || bytes.isEmpty) {
-          bytes = Uint8List.fromList('File content: ${f.name}'.codeUnits);
+        if (bytes == null && (f.path == null || f.path!.isEmpty)) {
+          throw Exception('Không đọc được tệp "${f.name}". Vui lòng chọn lại.');
         }
         processedFiles.add(
           UploadedFile(
@@ -959,10 +1203,15 @@ class _DashboardScreenState extends State<DashboardScreen>
         description: desc,
         location: location,
         reportType: 'Report',
+        incidentType: _incidentCategory,
         priority: 'Normal',
-        userId: _userIdCode,
+        userId: _effectiveUserId.isEmpty ? null : _effectiveUserId,
+        isAnonymous: _isAnonymous,
         latitude: _pickedLocation?.latitude,
         longitude: _pickedLocation?.longitude,
+        victim: _reportPeople.victim,
+        accused: _reportPeople.accused,
+        accusedDescription: _reportPeople.accusedDescription,
         files: processedFiles,
       );
 
@@ -970,11 +1219,14 @@ class _DashboardScreenState extends State<DashboardScreen>
         _isSubmitting = false;
         _reportController.clear();
         _uploadedFiles.clear();
+        _incidentCategory = MobileIncidentTypes.autoDetect;
+        _reportPeople = ReportPeople.empty;
       });
 
       _fetchHistory();
 
       if (!mounted) return;
+      final anonCode = createdCase.anonymousCode;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -989,17 +1241,80 @@ class _DashboardScreenState extends State<DashboardScreen>
                 size: 26,
               ),
               SizedBox(width: 10),
-              Text(
-                'Gửi báo cáo thành công!',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0A2F5D),
+              Expanded(
+                child: Text(
+                  'Gửi báo cáo thành công!',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0A2F5D),
+                  ),
                 ),
               ),
             ],
           ),
-          content: Text(
-            'Báo cáo #${createdCase.id} đã được lưu vào Database PostgreSQL với ${createdCase.evidences.length} tệp đính kèm.',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Báo cáo #${createdCase.id} đã được ghi nhận với ${createdCase.evidences.length} tệp đính kèm.',
+              ),
+              if (createdCase.isAnonymous &&
+                  anonCode != null &&
+                  anonCode.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF4F8FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF0B6EDB)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Mã theo dõi ẩn danh của bạn (hãy lưu lại):',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0A2F5D),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectableText(
+                              anonCode,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.1,
+                                color: Color(0xFF0B6EDB),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Sao chép mã',
+                            icon: const Icon(
+                              Icons.copy_rounded,
+                              size: 18,
+                              color: Color(0xFF0B6EDB),
+                            ),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: anonCode));
+                              _showSuccessSnack('Đã sao chép mã $anonCode');
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
           actions: [
             ElevatedButton(
@@ -1035,7 +1350,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         location: location,
         reportType: 'SOS',
         priority: 'High',
-        userId: _userIdCode,
+        userId: _effectiveUserId,
         latitude: _pickedLocation?.latitude,
         longitude: _pickedLocation?.longitude,
       );
@@ -1129,148 +1444,171 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 768;
+    return ListenableBuilder(
+      listenable: LanguageController.instance,
+      builder: (context, _) {
+        final strings = AppDashboardStrings(LanguageController.instance.locale);
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isMobile = constraints.maxWidth < 768;
 
-        if (isMobile) {
-          return Scaffold(
-            backgroundColor: const Color(0xFFEAF3FF),
-            appBar: AppBar(
-              backgroundColor: const Color(0xFF0D4D8A),
-              foregroundColor: Colors.white,
-              elevation: 2,
-              title: Row(
+            if (isMobile) {
+              return Scaffold(
+                backgroundColor: const Color(0xFFF5F9FF),
+                body: _buildMobileBody(strings),
+                bottomNavigationBar: DashboardNavBar(
+                  selectedIndex: _mobileTabIndex,
+                  unreadNotificationCount: _unreadNotifCount,
+                  onDestinationSelected: (index) {
+                    if (index == 2) {
+                      _openSos();
+                      return;
+                    }
+                    setState(() => _mobileTabIndex = index);
+                    if (index == 1) _fetchHistory();
+                    if (index == 3) _fetchNotifications();
+                  },
+                ),
+              );
+            }
+
+            // Web / Desktop Layout (>= 768px)
+            return Scaffold(
+              backgroundColor: const Color(0xFFEAF3FF),
+              body: Column(
                 children: [
-                  const Icon(
-                    Icons.school_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'UEL Support Center',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 17,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                IconButton(
-                  icon: const Icon(
-                    Icons.notifications_active_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  tooltip: 'Thông báo',
-                  onPressed: () => _showNotificationPopup(context),
-                ),
-                GestureDetector(
-                  onTap: () => _showAccountPopup(context),
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Colors.white,
-                      child: Text(
-                        _userFullName.isNotEmpty ? _userFullName[0] : 'H',
-                        style: const TextStyle(
-                          color: Color(0xFF0B3B7A),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(8),
-              child: _buildMainPanel(),
-            ),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: _selectedIndex.clamp(0, 2),
-              onDestinationSelected: (index) {
-                if (index == 1) {
-                  _openSos();
-                  return;
-                }
-                setState(() => _selectedIndex = index);
-                if (index == 2) _fetchHistory();
-              },
-              backgroundColor: Colors.white,
-              indicatorColor: const Color(0xFF0B6EDB).withValues(alpha: 0.15),
-              elevation: 8,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.report_problem_outlined),
-                  selectedIcon: Icon(
-                    Icons.report_problem_rounded,
-                    color: Color(0xFF0B6EDB),
-                  ),
-                  label: 'Báo cáo',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.sos_outlined),
-                  selectedIcon: Icon(
-                    Icons.sos_rounded,
-                    color: Color(0xFFCF3C3C),
-                  ),
-                  label: 'SOS Khẩn cấp',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.history_edu_outlined),
-                  selectedIcon: Icon(
-                    Icons.history_edu_rounded,
-                    color: Color(0xFF0B6EDB),
-                  ),
-                  label: 'Lịch sử',
-                ),
-              ],
-            ),
-          );
-        }
-
-        // Web / Desktop Layout (>= 768px)
-        return Scaffold(
-          backgroundColor: const Color(0xFFEAF3FF),
-          body: Column(
-            children: [
-              _buildHeader(theme),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildSidebar(),
-                    Expanded(
-                      flex: 8,
-                      child: LayoutBuilder(
-                        builder: (ctx, c) => SingleChildScrollView(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: c.maxHeight),
-                            child: Padding(
-                              padding: const EdgeInsets.all(18),
-                              child: _buildMainPanel(),
+                  _buildHeader(theme),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSidebar(),
+                        Expanded(
+                          flex: 8,
+                          child: LayoutBuilder(
+                            builder: (ctx, c) => SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: c.maxHeight,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(18),
+                                  child: _buildMainPanel(strings),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  _buildFooter(theme),
+                ],
               ),
-              _buildFooter(theme),
-            ],
-          ),
+            );
+          },
         );
       },
     );
+  }
+
+  Widget _buildMobileBody(AppDashboardStrings strings) {
+    switch (_mobileTabIndex) {
+      case 1:
+        return Scaffold(
+          backgroundColor: const Color(0xFFF4F7FB),
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF0F172A),
+            surfaceTintColor: Colors.white,
+            centerTitle: true,
+            elevation: 0,
+            automaticallyImplyLeading: false,
+            title: Text(
+              strings.isEn ? 'Reports List' : 'Danh sách tin báo',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 17,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: IconButton(
+                  tooltip: strings.createReportCta,
+                  onPressed: () => _openCreateReportScreen(strings),
+                  icon: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFC62828),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(1),
+              child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ),
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 20),
+            child: _buildHistoryPanel(strings),
+          ),
+        );
+      case 3:
+        return NotificationsTab(
+          notifications: _notifications,
+          unreadCount: _unreadNotifCount,
+          onRefresh: _fetchNotifications,
+          onTapNotification: (n) async {
+            if (!n.isRead) {
+              await _caseService.markNotificationRead(n.id);
+              await _fetchNotifications();
+            }
+            if (n.caseId != null && mounted) {
+              setState(() => _mobileTabIndex = 1);
+              _fetchHistory();
+            }
+          },
+          onMarkAllRead: () async {
+            await _caseService.markAllNotificationsRead(
+              userId: _effectiveUserId.isEmpty ? null : _effectiveUserId,
+            );
+            await _fetchNotifications();
+          },
+        );
+      case 4:
+        return AccountTab(
+          userFullName: _userFullName,
+          userEmail: _userEmail,
+          userIdCode: _userIdCode,
+          userDepartment: _userDepartment,
+          userRole: _userRole,
+          onEditProfile: () => _showAccountProfileDialog(context),
+          onOpenCounseling: _openCounselingHub,
+          onLogout: _logoutAndReturnToAuth,
+        );
+      case 0:
+      default:
+        return HomeTab(
+          userId: _effectiveUserId,
+          userFullName: _userFullName,
+          userRole: _userRole,
+          userDepartment: _userDepartment,
+          onTapAvatar: () => setState(() => _mobileTabIndex = 4),
+          onCreateReport: () => _openCreateReportScreen(strings),
+          onOpenCounseling: _openCounselingHub,
+        );
+    }
   }
 
   Widget _buildHeader(ThemeData theme) {
@@ -1503,12 +1841,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildMainPanel() {
-    final titles = ['Báo cáo', 'SOS Khẩn cấp', 'Xem báo cáo cũ'];
+  Widget _buildMainPanel(AppDashboardStrings strings) {
+    final titles = [strings.reportTab, strings.sosTab, strings.historyTab];
     final body = switch (_selectedIndex) {
       1 => _buildSosPanel(),
-      2 => _buildHistoryPanel(),
-      _ => _buildReportPanel(),
+      2 => _buildHistoryPanel(strings),
+      _ => _buildReportPanel(strings),
     };
     return Container(
       width: double.infinity,
@@ -1548,7 +1886,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildReportPanel() {
+  Widget _buildReportPanel(AppDashboardStrings strings) {
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -1557,63 +1895,48 @@ class _DashboardScreenState extends State<DashboardScreen>
           const SizedBox(height: 4),
           LayoutBuilder(
             builder: (context, c) {
-              final isSmall = c.maxWidth < 450;
-              if (isSmall) {
-                return Column(
-                  children: [
-                    _AudioRecordCard(
-                      isRecording: _isRecordingAudio,
-                      onTap: _toggleAudioRecording,
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _ReportOptionCard(
-                            title: 'Tải file lên',
-                            icon: Icons.upload_file_rounded,
-                            color: const Color(0xFF0B6EDB),
-                            onTap: _pickFiles,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _ReportOptionCard(
-                            title: 'Chụp hình',
-                            icon: Icons.camera_alt_rounded,
-                            color: const Color(0xFF1AA06A),
-                            onTap: _captureImage,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                );
-              }
-              return Row(
+              final columns = c.maxWidth < 450 ? 2 : 4;
+              const gap = 10.0;
+              final cardWidth =
+                  (c.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
                 children: [
-                  Expanded(
+                  SizedBox(
+                    width: cardWidth,
                     child: _AudioRecordCard(
                       isRecording: _isRecordingAudio,
+                      idleLabel: strings.recordVoice,
+                      recordingLabel: strings.stopRecording,
                       onTap: _toggleAudioRecording,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                  SizedBox(
+                    width: cardWidth,
                     child: _ReportOptionCard(
-                      title: 'Tải file lên',
+                      title: strings.takePhoto,
+                      icon: Icons.photo_camera_rounded,
+                      color: const Color(0xFF1AA06A),
+                      onTap: _capturePhoto,
+                    ),
+                  ),
+                  SizedBox(
+                    width: cardWidth,
+                    child: _ReportOptionCard(
+                      title: strings.recordVideo,
+                      icon: Icons.videocam_rounded,
+                      color: const Color(0xFFCF3C3C),
+                      onTap: _recordVideo,
+                    ),
+                  ),
+                  SizedBox(
+                    width: cardWidth,
+                    child: _ReportOptionCard(
+                      title: strings.uploadFile,
                       icon: Icons.upload_file_rounded,
                       color: const Color(0xFF0B6EDB),
                       onTap: _pickFiles,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _ReportOptionCard(
-                      title: 'Chụp hình',
-                      icon: Icons.camera_alt_rounded,
-                      color: const Color(0xFF1AA06A),
-                      onTap: _captureImage,
                     ),
                   ),
                 ],
@@ -1631,9 +1954,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Vị trí / Địa điểm',
-                  style: TextStyle(
+                Text(
+                  strings.locationSectionTitle,
+                  style: const TextStyle(
                     color: Color(0xFF0A2F5D),
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -1666,8 +1989,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       ),
                       onPressed: _openMapPicker,
                     ),
-                    hintText:
-                        'Nhập hoặc bấm biểu tượng vị trí để chọn trên bản đồ...',
+                    hintText: strings.locationHint,
                     hintStyle: const TextStyle(
                       color: Color(0xFF8AA5C7),
                       fontSize: 13,
@@ -1687,11 +2009,22 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ),
                 const SizedBox(height: 14),
+                ReportClassificationSection(
+                  incidentType: _incidentCategory,
+                  people: _reportPeople,
+                  isEn: strings.isEn,
+                  onIncidentTypeChanged: (val) =>
+                      setState(() => _incidentCategory = val),
+                  onPeopleChanged: (val) =>
+                      setState(() => _reportPeople = val),
+                  searchPeople: _caseService.searchPeople,
+                ),
+                const SizedBox(height: 14),
                 Row(
                   children: [
-                    const Text(
-                      'Nội dung báo cáo',
-                      style: TextStyle(
+                    Text(
+                      strings.reportContentTitle,
+                      style: const TextStyle(
                         color: Color(0xFF0A2F5D),
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -1708,18 +2041,18 @@ class _DashboardScreenState extends State<DashboardScreen>
                           color: const Color(0xFFFF3B30).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.fiber_manual_record,
                               color: Color(0xFFFF3B30),
                               size: 8,
                             ),
-                            SizedBox(width: 4),
+                            const SizedBox(width: 4),
                             Text(
-                              'Đang nghe...',
-                              style: TextStyle(
+                              strings.listeningBadge,
+                              style: const TextStyle(
                                 color: Color(0xFFFF3B30),
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -1759,15 +2092,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                     maxLines: 8,
                     minLines: 5,
                     style: const TextStyle(
-                      color: Color(0xFF53709F),
+                      color: Color(0xFF0A2F5D),
                       fontSize: 14,
                       height: 1.5,
                     ),
                     decoration: InputDecoration(
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-                      hintText:
-                          'Mô tả sự việc, thời gian, địa điểm... Hoặc bấm icon [Micro] ở góc dưới để nói nhập văn bản',
+                      hintText: strings.descriptionHint,
                       hintStyle: const TextStyle(
                         color: Color(0xFF8AA5C7),
                         fontSize: 14,
@@ -1821,12 +2153,16 @@ class _DashboardScreenState extends State<DashboardScreen>
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    const Text(
-                      'Các file đã tải lên',
-                      style: TextStyle(
-                        color: Color(0xFF0A2F5D),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Text(
+                        strings.uploadedFilesTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF0A2F5D),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1872,6 +2208,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                             color:
                                 (file.isAudio
                                         ? const Color(0xFF17A1B8)
+                                        : file.isVideo
+                                        ? const Color(0xFFCF3C3C)
                                         : const Color(0xFF0B6EDB))
                                     .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
@@ -1879,9 +2217,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                           child: Icon(
                             file.isAudio
                                 ? Icons.audio_file_rounded
+                                : file.isVideo
+                                ? Icons.videocam_rounded
                                 : Icons.insert_drive_file_rounded,
                             color: file.isAudio
                                 ? const Color(0xFF17A1B8)
+                                : file.isVideo
+                                ? const Color(0xFFCF3C3C)
                                 : const Color(0xFF0B6EDB),
                             size: 16,
                           ),
@@ -1910,18 +2252,20 @@ class _DashboardScreenState extends State<DashboardScreen>
                             ],
                           ),
                         ),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          tooltip: 'Tải xuống',
-                          icon: const Icon(
-                            Icons.download_rounded,
-                            color: Color(0xFF0B6EDB),
-                            size: 18,
+                        if (file.blobUrl != null) ...[
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            tooltip: 'Tải xuống',
+                            icon: const Icon(
+                              Icons.download_rounded,
+                              color: Color(0xFF0B6EDB),
+                              size: 18,
+                            ),
+                            onPressed: () => _downloadFile(file),
                           ),
-                          onPressed: () => _downloadFile(file),
-                        ),
-                        const SizedBox(width: 8),
+                          const SizedBox(width: 8),
+                        ],
                         IconButton(
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
@@ -1935,6 +2279,49 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Material(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: _isAnonymous
+                          ? const Color(0xFF0B6EDB)
+                          : const Color(0xFFE3ECFF),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2,
+                    ),
+                    secondary: Icon(
+                      Icons.visibility_off_rounded,
+                      color: _isAnonymous
+                          ? const Color(0xFF0B6EDB)
+                          : const Color(0xFF8AA5C7),
+                    ),
+                    title: Text(
+                      strings.anonymousToggleTitle,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0A2F5D),
+                      ),
+                    ),
+                    subtitle: Text(
+                      strings.anonymousToggleSubtitle,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF53709F),
+                      ),
+                    ),
+                    value: _isAnonymous,
+                    onChanged: (v) => setState(() => _isAnonymous = v),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -1953,12 +2340,35 @@ class _DashboardScreenState extends State<DashboardScreen>
                           )
                         : const Icon(Icons.send_rounded, size: 18),
                     label: Text(
-                      _isSubmitting ? 'Đang gửi...' : 'Gửi báo cáo & Lưu DB',
+                      _isSubmitting ? strings.submitting : strings.submitReport,
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF0B6EDB),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _openCounselingHub,
+                    icon: const Icon(Icons.support_agent_rounded, size: 19),
+                    label: Text(
+                      strings.isEn
+                          ? 'Need guidance first? Chat with a Counselor'
+                          : 'Chưa muốn gửi đơn? Nhắn với Tư vấn viên',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0B6EDB),
+                      side: const BorderSide(color: Color(0xFFB8D4FA)),
+                      backgroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -2069,26 +2479,255 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildHistoryPanel() {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF4F8FF),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFDBE7FF)),
+  Color _riskColorFor(CaseModel item) {
+    final score = item.riskscore;
+    if (score == null) {
+      return item.aiStatus == 'failed'
+          ? const Color(0xFFB42318)
+          : const Color(0xFF53709F);
+    }
+    if (score >= 0.80) return const Color(0xFFCF3C3C);
+    if (score >= 0.65) return const Color(0xFFD97706);
+    if (score >= 0.35) return const Color(0xFF0B6EDB);
+    return const Color(0xFF1AA06A);
+  }
+
+  Future<void> _trackAnonymousByCode(AppDashboardStrings strings) async {
+    final code = _trackCodeController.text.trim().toUpperCase();
+    if (code.isEmpty) {
+      _showErrorSnack(strings.trackCodeHint);
+      return;
+    }
+    setState(() => _isTrackingAnon = true);
+    try {
+      final tracked = await _caseService.trackAnonymousCase(code);
+      if (!mounted) return;
+      setState(() => _isTrackingAnon = false);
+      _showAnonymousCaseDialog(tracked, code, strings);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isTrackingAnon = false);
+      _showErrorSnack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  void _showAnonymousCaseDialog(
+    CaseModel tracked,
+    String code,
+    AppDashboardStrings strings,
+  ) {
+    final noteCtrl = TextEditingController();
+    var current = tracked;
+    var sending = false;
+
+    showDialog(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setModalState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.visibility_off_rounded, color: Color(0xFF0B6EDB)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '#${current.id} · $code',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: Color(0xFF0A2F5D),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1AA06A).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      current.studentFriendlyStatus(isEnglish: strings.isEn),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: Color(0xFF1AA06A),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    current.description,
+                    style: const TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                  if (current.solution.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Hướng xử lý: ${current.solution}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0B3B7A),
+                      ),
+                    ),
+                  ],
+                  if (current.history.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Tiến độ xử lý:',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0A2F5D),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ...current.history.take(5).map(
+                      (h) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '• ${h.action}: ${h.description}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF53709F),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      hintText: 'Bổ sung thêm thông tin cho mã này...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Đóng'),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dCtx);
+                _openCaseChat(current.id, anonymousCode: code);
+              },
+              icon: const Icon(Icons.chat_rounded, size: 17),
+              label: const Text('Nhắn tư vấn viên'),
+            ),
+            ElevatedButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final note = noteCtrl.text.trim();
+                      if (note.isEmpty) return;
+                      setModalState(() => sending = true);
+                      try {
+                        final updated = await _caseService.supplementAnonymousCase(
+                          anonymousCode: code,
+                          note: note,
+                        );
+                        noteCtrl.clear();
+                        setModalState(() {
+                          current = updated;
+                          sending = false;
+                        });
+                        _showSuccessSnack('Đã bổ sung thông tin!');
+                      } catch (e) {
+                        setModalState(() => sending = false);
+                        _showErrorSnack('$e'.replaceFirst('Exception: ', ''));
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0B6EDB),
+                foregroundColor: Colors.white,
+              ),
+              child: Text(sending ? 'Đang gửi...' : 'Bổ sung'),
+            ),
+          ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      ),
+    );
+  }
+
+  static bool _isSosCase(CaseModel item) =>
+      item.reportType.trim().toUpperCase() == 'SOS';
+
+  static bool _isResolvedCase(CaseModel item) {
+    final s = item.status.trim().toLowerCase();
+    return s == 'resolved' || s == 'closed';
+  }
+
+  List<CaseModel> _filteredHistoryCases() {
+    switch (_reportFilter) {
+      case _ReportListFilter.all:
+        return _historyCases;
+      case _ReportListFilter.submitted:
+        return _historyCases
+            .where((c) => !_isSosCase(c) && !_isResolvedCase(c))
+            .toList();
+      case _ReportListFilter.resolved:
+        return _historyCases
+            .where((c) => !_isSosCase(c) && _isResolvedCase(c))
+            .toList();
+      case _ReportListFilter.sos:
+        return _historyCases.where(_isSosCase).toList();
+    }
+  }
+
+  Widget _buildHistoryPanel(AppDashboardStrings strings) {
+    final filteredCases = _filteredHistoryCases();
+    final filterLabels = <(_ReportListFilter, String, int)>[
+      (_ReportListFilter.all, strings.isEn ? 'All' : 'Tất cả', _historyCases.length),
+      (
+        _ReportListFilter.submitted,
+        strings.isEn ? 'Submitted' : 'Đã gửi',
+        _historyCases.where((c) => !_isSosCase(c) && !_isResolvedCase(c)).length,
+      ),
+      (
+        _ReportListFilter.resolved,
+        strings.isEn ? 'Resolved' : 'Đã xử lý',
+        _historyCases.where((c) => !_isSosCase(c) && _isResolvedCase(c)).length,
+      ),
+      (
+        _ReportListFilter.sos,
+        strings.isEn ? 'SOS' : 'Tin SOS',
+        _historyCases.where(_isSosCase).length,
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Lịch sử báo cáo trong Database',
-                    style: TextStyle(
+                    strings.historyTitle,
+                    style: const TextStyle(
                       color: Color(0xFF0A2F5D),
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -2102,10 +2741,105 @@ class _DashboardScreenState extends State<DashboardScreen>
                     color: Color(0xFF0B6EDB),
                     size: 20,
                   ),
-                  tooltip: 'Làm mới',
+                  tooltip: strings.refreshTooltip,
                   onPressed: _fetchHistory,
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _trackCodeController,
+                    textCapitalization: TextCapitalization.characters,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: strings.trackCodeHint,
+                      hintStyle: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF8AA5C7),
+                      ),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Color(0xFFE3ECFF)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Color(0xFFE3ECFF)),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: _isTrackingAnon
+                      ? null
+                      : () => _trackAnonymousByCode(strings),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0B6EDB),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text(
+                    _isTrackingAnon ? '...' : strings.trackCodeBtn,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: filterLabels.map((entry) {
+                  final filter = entry.$1;
+                  final label = entry.$2;
+                  final count = entry.$3;
+                  final selected = _reportFilter == filter;
+                  final isSosTab = filter == _ReportListFilter.sos;
+                  final activeColor = isSosTab
+                      ? const Color(0xFFC62828)
+                      : const Color(0xFF0B6EDB);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text('$label ($count)'),
+                      selected: selected,
+                      selectedColor: activeColor,
+                      backgroundColor: Colors.white,
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : const Color(0xFF0A2F5D),
+                      ),
+                      side: BorderSide(
+                        color: selected
+                            ? activeColor
+                            : const Color(0xFFDCE7FA),
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _reportFilter = filter),
+                    ),
+                  );
+                }).toList(),
+              ),
             ),
             const SizedBox(height: 10),
             if (_isLoadingHistory)
@@ -2115,28 +2849,41 @@ class _DashboardScreenState extends State<DashboardScreen>
                   child: CircularProgressIndicator(),
                 ),
               )
-            else if (_historyCases.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
+            else if (filteredCases.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
                 child: Text(
-                  'Chưa có báo cáo nào trong Database.',
-                  style: TextStyle(color: Color(0xFF53709F)),
+                  _historyCases.isEmpty
+                      ? strings.noHistory
+                      : (strings.isEn
+                          ? 'No reports in this category yet.'
+                          : 'Chưa có tin báo nào trong mục này.'),
+                  style: const TextStyle(color: Color(0xFF53709F)),
                 ),
               )
             else
               ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: _historyCases.length,
+                itemCount: filteredCases.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (ctx, index) {
-                  final item = _historyCases[index];
+                  final item = filteredCases[index];
+                  final riskColor = _riskColorFor(item);
+                  final teacherRiskText = item.riskscore != null
+                      ? '${item.riskLevelLabel(isEnglish: strings.isEn)} (${item.riskscore!.toStringAsFixed(2)})'
+                      : item.riskLevelLabel(isEnglish: strings.isEn);
+                  final extractedSnippets = _isTeacherRole
+                      ? item.evidences
+                            .where((e) => e.extractedText.isNotEmpty)
+                            .toList()
+                      : const <EvidenceModel>[];
+
                   return Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE3ECFF)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2177,6 +2924,65 @@ class _DashboardScreenState extends State<DashboardScreen>
                                       ),
                                     ),
                                   ),
+                                  if (item.isAnonymous)
+                                    const _HistoryFlagBadge(
+                                      icon: Icons.visibility_off_rounded,
+                                      label: 'Ẩn danh',
+                                      color: Color(0xFF53709F),
+                                    ),
+                                  if (_isTeacherRole)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: riskColor.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: 12,
+                                            color: riskColor,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            teacherRiskText,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11,
+                                              color: riskColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(
+                                          0xFF0B6EDB,
+                                        ).withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        item.studentFriendlyStatus(
+                                          isEnglish: strings.isEn,
+                                        ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 11,
+                                          color: Color(0xFF0B3B7A),
+                                        ),
+                                      ),
+                                    ),
                                   if (item.location.isNotEmpty)
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -2234,6 +3040,28 @@ class _DashboardScreenState extends State<DashboardScreen>
                             height: 1.4,
                           ),
                         ),
+                        if (_isTeacherRole &&
+                            (item.hasAcousticAlert || item.needsManualReview)) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              if (item.hasAcousticAlert)
+                                _HistoryFlagBadge(
+                                  icon: Icons.graphic_eq_rounded,
+                                  label: strings.acousticAlertBadge,
+                                  color: const Color(0xFFCF3C3C),
+                                ),
+                              if (item.needsManualReview)
+                                _HistoryFlagBadge(
+                                  icon: Icons.visibility_outlined,
+                                  label: strings.manualReviewBadge,
+                                  color: const Color(0xFFD97706),
+                                ),
+                            ],
+                          ),
+                        ],
                         if (item.evidences.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Wrap(
@@ -2248,6 +3076,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                                           ? Icons.image_rounded
                                           : e.fileType == 'audio'
                                           ? Icons.audiotrack_rounded
+                                          : e.fileType == 'video'
+                                          ? Icons.videocam_rounded
                                           : Icons.insert_drive_file_rounded,
                                       size: 14,
                                     ),
@@ -2261,6 +3091,72 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 .toList(),
                           ),
                         ],
+                        if (extractedSnippets.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF4F7FB),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: extractedSnippets
+                                  .take(2)
+                                  .map(
+                                    (ev) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 3),
+                                      child: Text(
+                                        '${ev.fileType == 'image' ? 'OCR' : 'ASR'} (${ev.fileName}): ${ev.extractedText}',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFF425A7D),
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => _openCaseChat(
+                              item.id,
+                              anonymousCode: item.anonymousCode,
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFF0B6EDB),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(
+                              Icons.support_agent_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              strings.isEn
+                                  ? 'Chat with Counselor'
+                                  : 'Nhắn tư vấn viên',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   );
@@ -2268,8 +3164,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
           ],
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildFooter(ThemeData theme) {
@@ -2314,19 +3209,6 @@ class _SidebarItem {
   final String title;
   final IconData icon;
   final String subtitle;
-}
-
-class _NotifItem {
-  const _NotifItem({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.time,
-  });
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String time;
 }
 
 // ─── WIDGETS ───────────────────────────────────────────────────────────────────
@@ -2421,15 +3303,60 @@ class _HeaderActionState extends State<_HeaderAction> {
   }
 }
 
+class _HistoryFlagBadge extends StatelessWidget {
+  const _HistoryFlagBadge({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AudioRecordCard extends StatelessWidget {
-  const _AudioRecordCard({required this.isRecording, required this.onTap});
+  const _AudioRecordCard({
+    required this.isRecording,
+    required this.idleLabel,
+    required this.recordingLabel,
+    required this.onTap,
+  });
   final bool isRecording;
+  final String idleLabel;
+  final String recordingLabel;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return _ReportOptionCard(
-      title: isRecording ? 'Đang ghi âm... (Bấm dừng)' : 'Ghi âm thành file',
+      title: isRecording ? recordingLabel : idleLabel,
       icon: isRecording ? Icons.stop_circle_rounded : Icons.mic_rounded,
       color: isRecording ? const Color(0xFFCF3C3C) : const Color(0xFF17A1B8),
       onTap: onTap,

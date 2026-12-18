@@ -15,7 +15,7 @@ void main() {
       );
 
       expect(succeeded, isFalse);
-      expect(error, 'Vui lÃ²ng nháº­p vá»‹ trÃ­ thá»§ cÃ´ng.');
+      expect(error, 'Vui lòng nhập vị trí thủ công.');
     },
   );
 

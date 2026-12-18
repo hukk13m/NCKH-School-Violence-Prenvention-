@@ -8,6 +8,20 @@ import 'package:flutter/foundation.dart';
 /// Giá trị là gốc server, KHÔNG có dấu `/` ở cuối và KHÔNG kèm `/api`.
 const String _apiBaseOverride = String.fromEnvironment('API_BASE');
 
+/// Tuy chon truyen Google OAuth Web Client ID qua `--dart-define=GOOGLE_CLIENT_ID=...`.
+/// Neu bo trong, app se tu dong lay tu backend `/api/users/google/config/`.
+const String _googleClientIdOverride = String.fromEnvironment('GOOGLE_CLIENT_ID');
+const String _googleServerClientIdOverride = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+);
+
+String resolveGoogleOAuthClientId() {
+  if (_googleClientIdOverride.trim().isNotEmpty) {
+    return _googleClientIdOverride.trim();
+  }
+  return _googleServerClientIdOverride.trim();
+}
+
 /// Gốc server backend, ví dụ `http://10.0.2.2:8000`.
 ///
 /// Thứ tự ưu tiên:

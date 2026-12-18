@@ -11,10 +11,10 @@ import 'package:sensors_plus/sensors_plus.dart';
 class ShakeDetector {
   ShakeDetector({
     required this.onShake,
-    this.threshold = 18,
-    this.requiredShakes = 5,
+    this.threshold = 22,
+    this.requiredShakes = 6,
     this.debounce = const Duration(milliseconds: 220),
-    this.window = const Duration(seconds: 4),
+    this.window = const Duration(milliseconds: 3500),
   });
 
   final VoidCallback onShake;

@@ -1,6 +1,4 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/sos_settings_store.dart';
 
@@ -44,8 +42,9 @@ class _SosOfflineScreenState extends State<SosOfflineScreen> {
   }
 
   Future<void> _save({bool showFeedback = true}) async {
+    final current = await _store.load();
     await _store.save(
-      SosSettings(
+      current.copyWith(
         offlineEnabled: _enabled,
         contactPhone: _phoneController.text,
         emergencyMessage: _messageController.text,
@@ -67,23 +66,14 @@ class _SosOfflineScreenState extends State<SosOfflineScreen> {
     if (!mounted) return;
 
     final phone = _phoneController.text.trim();
-    final connectivity = await Connectivity().checkConnectivity();
-    final isOffline = connectivity.contains(ConnectivityResult.none);
-
-    if (isOffline && phone.isNotEmpty) {
-      final uri = Uri(scheme: 'tel', path: phone);
-      final opened = await launchUrl(uri);
-      if (!mounted) return;
-      if (!opened) {
-        _showMessage('Không thể mở trình gọi điện trên thiết bị này.');
-      }
-    } else if (phone.isEmpty) {
+    if (phone.isEmpty) {
       _showMessage(
         'Đã bật chế độ ngoại tuyến. Bạn có thể bổ sung số điện thoại sau.',
       );
     } else {
       _showMessage(
-        'Đã bật chế độ ngoại tuyến. Khi mất mạng, ứng dụng sẽ gọi số $phone.',
+        'Đã bật chế độ ngoại tuyến. Khi mất mạng, ứng dụng sẽ hiện nút '
+        '"Gọi ngay" để bạn chủ động gọi $phone.',
       );
     }
 

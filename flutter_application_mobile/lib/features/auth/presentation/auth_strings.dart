@@ -100,6 +100,13 @@ class AuthStrings {
   String get universityTagline => locale == AppLocale.vi
       ? 'Cộng đồng học đường an toàn và đáng tin cậy.'
       : 'A safer, trusted academic community.';
+  String get splashSubtitle => locale == AppLocale.vi
+      ? 'Hệ thống Phòng chống Bạo lực học đường'
+      : 'School Violence Prevention System';
+  String get getStarted =>
+      locale == AppLocale.vi ? 'Bắt đầu' : 'Get Started';
+  String get appVersion =>
+      locale == AppLocale.vi ? 'Phiên bản 1.0.0' : 'Version 1.0.0';
   String roleName(AuthRole role) => switch (role) {
     AuthRole.student => locale == AppLocale.vi ? 'Sinh viên' : 'Student',
     AuthRole.teacher => locale == AppLocale.vi ? 'Giảng viên' : 'Teacher',

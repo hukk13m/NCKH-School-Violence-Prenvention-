@@ -13,10 +13,14 @@ class SosEntryScreen extends StatefulWidget {
     super.key,
     required this.userId,
     required this.userName,
+    this.autoStartCountdown = false,
+    this.triggerReason,
   });
 
   final String userId;
   final String userName;
+  final bool autoStartCountdown;
+  final String? triggerReason;
 
   @override
   State<SosEntryScreen> createState() => _SosEntryScreenState();
@@ -57,8 +61,15 @@ class _SosEntryScreenState extends State<SosEntryScreen> {
       );
     }
     if (_showIntro) {
+      // Với trigger khẩn cấp từ nền, vẫn cho hiện intro nếu chưa xem;
+      // sau khi xác nhận sẽ vào SOS và tự đếm ngược.
       return SosPermissionIntroScreen(onContinue: _completeIntro);
     }
-    return SosScreen(userId: widget.userId, userName: widget.userName);
+    return SosScreen(
+      userId: widget.userId,
+      userName: widget.userName,
+      autoStartCountdown: widget.autoStartCountdown,
+      triggerReason: widget.triggerReason,
+    );
   }
 }

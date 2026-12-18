@@ -4,6 +4,6 @@ import 'package:flutter_application_mobile/main.dart';
 void main() {
   testWidgets('renders the authentication experience', (tester) async {
     await tester.pumpWidget(const MyApp());
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Chào mừng trở lại'), findsOneWidget);
   });
 }

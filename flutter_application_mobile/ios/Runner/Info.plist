@@ -32,6 +32,10 @@
 	<string>Ứng dụng cần máy ảnh để chụp ảnh làm bằng chứng khi gửi báo cáo.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ứng dụng cần micrô để ghi âm bằng chứng khi gửi báo cáo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ứng dụng cần thư viện ảnh để chọn video bằng chứng khi gửi báo cáo.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Ứng dụng cần lưu ảnh/video bằng chứng vào thư viện ảnh.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Ứng dụng cần danh bạ để chọn người thân nhận tin nhắn khẩn cấp.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

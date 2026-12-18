@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../application/auth_controller.dart';
@@ -5,6 +7,8 @@ import '../data/auth_service_factory.dart';
 import '../domain/auth_models.dart';
 import '../domain/auth_validation.dart';
 import 'auth_strings.dart';
+import '../../../core/i18n/language_controller.dart';
+import '../../sos/data/sos_user_store.dart';
 
 enum AuthFormMode { login, register, forgot, reset }
 
@@ -22,9 +26,11 @@ class _AuthScreenState extends State<AuthScreen> {
   final _name = TextEditingController();
   final _token = TextEditingController();
   late final AuthController _auth;
+  Timer? _autoRevealTimer;
   AuthRole _role = AuthRole.student;
-  AppLocale _locale = AppLocale.vi;
+  AppLocale get _locale => LanguageController.instance.locale;
   AuthFormMode _mode = AuthFormMode.login;
+  bool _splashRevealed = false;
   bool _busy = false,
       _visible = false,
       _visibleConfirm = false,
@@ -35,10 +41,23 @@ class _AuthScreenState extends State<AuthScreen> {
   void initState() {
     super.initState();
     _auth = AuthController(const AuthServiceFactory().create());
+    _autoRevealTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted && !_splashRevealed) {
+        _revealLogin();
+      }
+    });
+  }
+
+  void _revealLogin() {
+    _autoRevealTimer?.cancel();
+    if (!_splashRevealed && mounted) {
+      setState(() => _splashRevealed = true);
+    }
   }
 
   @override
   void dispose() {
+    _autoRevealTimer?.cancel();
     for (final c in [_email, _passwordController, _confirm, _name, _token]) {
       c.dispose();
     }
@@ -116,6 +135,13 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (r.session != null) {
+      await SosUserStore().save(
+        userId: r.session!.userId,
+        userName: r.session!.fullName.isNotEmpty
+            ? r.session!.fullName
+            : r.session!.email,
+      );
+      if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(
         r.session!.role == AuthRole.student
             ? '/student/home'
@@ -142,6 +168,13 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (r.session != null) {
+      await SosUserStore().save(
+        userId: r.session!.userId,
+        userName: r.session!.fullName.isNotEmpty
+            ? r.session!.fullName
+            : r.session!.email,
+      );
+      if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(
         r.session!.role == AuthRole.student
             ? '/student/home'
@@ -154,89 +187,303 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xffeef4fb),
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final compact = box.maxWidth < 640;
-          return Stack(
-            children: [
-              Positioned(
-                top: 8,
-                right: 14,
-                child: PopupMenuButton<AppLocale>(
-                  tooltip: 'Đổi ngôn ngữ',
-                  onSelected: _busy
-                      ? null
-                      : (value) => setState(() => _locale = value),
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: AppLocale.vi,
-                      child: Text('Tiếng Việt'),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: LanguageController.instance,
+    builder: (context, _) => Scaffold(
+      backgroundColor: const Color(0xFFEFF6FF),
+      body: SafeArea(
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final compact = box.maxWidth < 640;
+            return Stack(
+              children: [
+                if (compact) ..._buildSplashBackdrop(),
+                if (compact)
+                  _buildMobileSplashToLogin(box.maxHeight)
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 42,
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 470),
+                              child: _formCard(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      _visual(compact),
+                    ],
+                  ),
+                Positioned(
+                  top: 8,
+                  right: 14,
+                  child: PopupMenuButton<AppLocale>(
+                    tooltip: 'Đổi ngôn ngữ',
+                    onSelected: _busy
+                        ? null
+                        : (value) => LanguageController.instance.setLocale(value),
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: AppLocale.vi,
+                        child: Text('Tiếng Việt'),
+                      ),
+                      const PopupMenuItem(
+                        value: AppLocale.en,
+                        child: Text('English'),
+                      ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFB8CEE8)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.language, size: 16, color: Color(0xFF0B3B78)),
+                          const SizedBox(width: 6),
+                          Text(
+                            _locale == AppLocale.vi ? 'Tiếng Việt' : 'English',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0B3B78),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const PopupMenuItem(
-                      value: AppLocale.en,
-                      child: Text('English'),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  List<Widget> _buildSplashBackdrop() => [
+    Positioned(
+      top: -64,
+      left: -64,
+      child: IgnorePointer(
+        child: Container(
+          width: 192,
+          height: 192,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFFF4F7FB).withValues(alpha: 0.85),
+          ),
+        ),
+      ),
+    ),
+    Positioned(
+      bottom: -80,
+      right: -64,
+      child: IgnorePointer(
+        child: Container(
+          width: 224,
+          height: 224,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.55),
+          ),
+        ),
+      ),
+    ),
+  ];
+
+  Widget _buildUelLogoCircle({required double size}) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: const Color(0xFF0B3B78),
+      border: Border.all(color: Colors.white, width: 2.5),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF0B3B78).withValues(alpha: 0.16),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    ),
+    child: ClipOval(
+      child: Image.asset(
+        'assets/images/uel_logo.png',
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const Icon(
+          Icons.school_rounded,
+          color: Colors.white,
+          size: 40,
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildMobileSplashToLogin(double viewportHeight) {
+    final compactHeader = viewportHeight < 700;
+    final headerHeight = compactHeader ? 128.0 : 148.0;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: !_splashRevealed ? _revealLogin : null,
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            alignment: _splashRevealed
+                ? const Alignment(0, -0.96)
+                : const Alignment(0, -0.10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 650),
+                    curve: Curves.easeOutCubic,
+                    width: _splashRevealed
+                        ? (compactHeader ? 60 : 70)
+                        : 108,
+                    height: _splashRevealed
+                        ? (compactHeader ? 60 : 70)
+                        : 108,
+                    child: _buildUelLogoCircle(
+                      size: _splashRevealed
+                          ? (compactHeader ? 60 : 70)
+                          : 108,
                     ),
-                  ],
+                  ),
+                  SizedBox(height: _splashRevealed ? 8 : 16),
+                  Text(
+                    s.universityName.toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: _splashRevealed ? 14.5 : 19,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0B3B78),
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.splashSubtitle,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: _splashRevealed ? 12 : 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF1565C0),
+                    ),
+                  ),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 280),
+                    opacity: _splashRevealed ? 0.0 : 1.0,
+                    child: IgnorePointer(
+                      ignoring: _splashRevealed,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 28),
+                        child: FilledButton.icon(
+                          onPressed: _revealLogin,
+                          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                          label: Text(
+                            s.getStarted,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0B3B78),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 26,
+                              vertical: 13,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 24,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 250),
+                opacity: _splashRevealed ? 0.0 : 1.0,
+                child: Text(
+                  s.appVersion,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF475569),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: headerHeight,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              ignoring: !_splashRevealed,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 620),
+                curve: Curves.easeOutCubic,
+                offset: _splashRevealed ? Offset.zero : const Offset(0, 1.08),
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 450),
+                  opacity: _splashRevealed ? 1.0 : 0.0,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFB8CEE8)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.language, size: 16, color: Color(0xFF0B4386)),
-                        const SizedBox(width: 6),
-                        Text(
-                          _locale == AppLocale.vi ? 'Tiếng Việt' : 'English',
-                          style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0A2F5D)),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0B3B78).withValues(alpha: 0.12),
+                          blurRadius: 24,
+                          offset: const Offset(0, -6),
                         ),
                       ],
+                    ),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+                      child: Form(key: _key, child: _content()),
                     ),
                   ),
                 ),
               ),
-              Center(
-                child: compact
-                    ? SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 50, 16, 16),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 440),
-                          child: _formCard(),
-                        ),
-                      )
-                    : Row(
-                        children: [
-                          Expanded(
-                            flex: 42,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(24),
-                              child: Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 470),
-                                  child: _formCard(),
-                                ),
-                              ),
-                            ),
-                          ),
-                          _visual(compact),
-                        ],
-                      ),
-              ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 
   Widget _formCard() => Card(
     elevation: 6,
@@ -354,19 +601,46 @@ class _AuthScreenState extends State<AuthScreen> {
           ],
         ],
         if (login)
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 2,
             children: [
-              Checkbox(
-                value: _remember,
-                activeColor: const Color(0xFF0B4386),
-                onChanged: (v) => setState(() => _remember = v ?? false),
-              ),
-              Expanded(
-                child: Text(s.remember, style: const TextStyle(fontSize: 13, color: Color(0xFF0A2F5D), fontWeight: FontWeight.w600)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: _remember,
+                    visualDensity: VisualDensity.compact,
+                    activeColor: const Color(0xFF0B4386),
+                    onChanged: (v) => setState(() => _remember = v ?? false),
+                  ),
+                  Flexible(
+                    child: Text(
+                      s.remember,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF0A2F5D),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               TextButton(
                 onPressed: () => _switchMode(AuthFormMode.forgot),
-                child: Text(s.forgot, style: const TextStyle(color: Color(0xFF0B4386), fontWeight: FontWeight.w700)),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  s.forgot,
+                  style: const TextStyle(
+                    color: Color(0xFF0B4386),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
@@ -575,24 +849,20 @@ class _AuthScreenState extends State<AuthScreen> {
     flex: 58,
     child: Container(
       margin: EdgeInsets.all(compact ? 10 : 18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        gradient: const LinearGradient(
-          colors: [Color(0xff071b3c), Color(0xff1676b8)],
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: const LinearGradient(
+            colors: [Color(0xFF0B3B78), Color(0xFF1565C0)],
+          ),
         ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 24 : 48),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            const Icon(
-              Icons.account_balance_outlined,
-              size: 42,
-              color: Color(0xffb8e1ff),
-            ),
-            const SizedBox(height: 12),
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 24 : 48),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _buildUelLogoCircle(size: 64),
+              const SizedBox(height: 16),
             Text(
               s.universityName,
               style: const TextStyle(

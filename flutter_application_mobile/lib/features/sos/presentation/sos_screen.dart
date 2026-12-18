@@ -7,16 +7,32 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/sos_service.dart';
 import '../data/sos_settings_store.dart';
+import '../services/cadebot_voice_service.dart';
 import '../services/shake_detector.dart';
 import '../services/sos_alarm_service.dart';
 import 'sos_offline_screen.dart';
+import 'sos_auto_settings_screen.dart';
 import 'sos_permission_sheet.dart';
+import '../../dashboard/presentation/dashboard_nav_bar.dart';
+import '../../../core/i18n/app_strings.dart';
+import '../../../core/i18n/language_controller.dart';
 
 class SosScreen extends StatefulWidget {
-  const SosScreen({super.key, required this.userId, required this.userName});
+  static int _activeScreenCount = 0;
+  static bool get isActiveScreen => _activeScreenCount > 0;
+
+  const SosScreen({
+    super.key,
+    required this.userId,
+    required this.userName,
+    this.autoStartCountdown = false,
+    this.triggerReason,
+  });
 
   final String userId;
   final String userName;
+  final bool autoStartCountdown;
+  final String? triggerReason;
 
   @override
   State<SosScreen> createState() => _SosScreenState();
@@ -33,6 +49,7 @@ class _SosScreenState extends State<SosScreen>
   late final AnimationController _pulseController;
   late final Animation<double> _pulseAnimation;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  StreamSubscription<String>? _sosNativeSubscription;
 
   SosSettings _settings = const SosSettings();
   bool _isOnline = true;
@@ -40,12 +57,14 @@ class _SosScreenState extends State<SosScreen>
   bool _alarmActive = false;
   int _countdownRemaining = 0;
   Timer? _countdownTimer;
+  DateTime? _lastStoppedAt;
   String? _statusMessage;
   Color _statusColor = const Color(0xFF0B6EDB);
 
   @override
   void initState() {
     super.initState();
+    SosScreen._activeScreenCount++;
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
@@ -60,16 +79,38 @@ class _SosScreenState extends State<SosScreen>
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
       _onConnectivityChanged,
     );
-    _shakeDetector.start();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _flushQueue());
+
+    _sosNativeSubscription = CadeBotVoiceService().onSosTriggered.listen((reason) {
+      if (!_settings.autoSosEnabled) return;
+      if (_isRecentlyStopped()) return;
+      if (_isSending || _alarmActive || _countdownRemaining > 0) return;
+      _showMessage('Kích hoạt SOS: $reason');
+      _triggerSos();
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _flushQueue();
+      if (widget.autoStartCountdown && mounted) {
+        // Đảm bảo không còn âm thanh native, rồi đếm ngược 5 giây -> báo động.
+        CadeBotVoiceService().stopAlarm();
+        if (widget.triggerReason != null && widget.triggerReason!.isNotEmpty) {
+          _showMessage('Kích hoạt SOS: ${widget.triggerReason}');
+        }
+        _triggerSos();
+      }
+    });
   }
 
   @override
   void dispose() {
+    if (SosScreen._activeScreenCount > 0) {
+      SosScreen._activeScreenCount--;
+    }
+    _sosNativeSubscription?.cancel();
     _countdownTimer?.cancel();
     _shakeDetector.dispose();
     _connectivitySubscription?.cancel();
-    _alarmService.dispose();
+    _alarmService.stop();
     _sosService.dispose();
     _pulseController.dispose();
     super.dispose();
@@ -77,7 +118,28 @@ class _SosScreenState extends State<SosScreen>
 
   Future<void> _loadSettings() async {
     final settings = await _settingsStore.load();
-    if (mounted) setState(() => _settings = settings);
+    if (!mounted) return;
+    setState(() => _settings = settings);
+    await _applyAutoSettings();
+  }
+
+  /// Bật/tắt cảm biến lắc trong Dart và đồng bộ cấu hình xuống service nền.
+  Future<void> _applyAutoSettings() async {
+    final auto = _settings.autoSosEnabled;
+    final shake = auto && _settings.autoShakeEnabled;
+    final voice = auto && _settings.autoVoiceEnabled;
+
+    if (shake) {
+      _shakeDetector.start();
+    } else {
+      await _shakeDetector.stop();
+    }
+
+    await CadeBotVoiceService().applyAutoSettings(
+      autoEnabled: auto,
+      shakeEnabled: shake,
+      voiceEnabled: voice,
+    );
   }
 
   Future<void> _checkConnectivity() async {
@@ -110,7 +172,15 @@ class _SosScreenState extends State<SosScreen>
     }
   }
 
+  bool _isRecentlyStopped() {
+    final stoppedAt = _lastStoppedAt;
+    if (stoppedAt == null) return false;
+    return DateTime.now().difference(stoppedAt) < const Duration(seconds: 5);
+  }
+
   void _handleShake() {
+    if (!_settings.autoSosEnabled || !_settings.autoShakeEnabled) return;
+    if (_isRecentlyStopped()) return;
     if (_isSending || _alarmActive || _countdownRemaining > 0) return;
     _triggerSos();
   }
@@ -152,8 +222,10 @@ class _SosScreenState extends State<SosScreen>
     });
 
     HapticFeedback.heavyImpact();
-    await _alarmService.start();
-    _showMessage('Đã kích hoạt SOS khẩn cấp.');
+    try {
+      await _alarmService.start();
+    } catch (_) {}
+    if (!mounted || !_alarmActive) return;
 
     await _sendSosReport();
   }
@@ -162,15 +234,22 @@ class _SosScreenState extends State<SosScreen>
     if (_countdownRemaining <= 0) return;
     _countdownTimer?.cancel();
     _countdownTimer = null;
-    await _alarmService.stop();
-    if (!mounted) return;
-    setState(() {
-      _countdownRemaining = 0;
-      _alarmActive = false;
-      _isSending = false;
-      _statusMessage = 'Đã hủy gửi SOS.';
-      _statusColor = const Color(0xFF53709F);
-    });
+    _lastStoppedAt = DateTime.now();
+    if (mounted) {
+      setState(() {
+        _countdownRemaining = 0;
+        _alarmActive = false;
+        _isSending = false;
+        _statusMessage = 'Đã hủy gửi SOS.';
+        _statusColor = const Color(0xFF53709F);
+      });
+    }
+    try {
+      await _alarmService.stop();
+    } catch (_) {}
+    try {
+      await CadeBotVoiceService().stopAlarm();
+    } catch (_) {}
   }
 
   Future<void> _sendSosReport() async {
@@ -178,12 +257,15 @@ class _SosScreenState extends State<SosScreen>
       final connectivity = await Connectivity().checkConnectivity();
       final isOffline = connectivity.contains(ConnectivityResult.none);
       final phone = _settings.contactPhone.trim();
-      if (isOffline && _settings.offlineEnabled && phone.isNotEmpty) {
-        await launchUrl(Uri(scheme: 'tel', path: phone));
-      }
+      final shouldPromptCall =
+          isOffline && _settings.offlineEnabled && phone.isNotEmpty;
 
       final result = await _sosService.sendSos(userId: widget.userId);
       if (!mounted) return;
+      if (!_alarmActive) {
+        setState(() => _isSending = false);
+        return;
+      }
       setState(() {
         _isSending = false;
         _statusMessage = result.message;
@@ -191,6 +273,9 @@ class _SosScreenState extends State<SosScreen>
             ? const Color(0xFF1AA06A)
             : const Color(0xFFB7791F);
       });
+      if (shouldPromptCall && mounted) {
+        _promptEmergencyCall(phone);
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -205,21 +290,52 @@ class _SosScreenState extends State<SosScreen>
   Future<void> _stopAlarm() async {
     _countdownTimer?.cancel();
     _countdownTimer = null;
-    await _alarmService.stop();
-    if (!mounted) return;
-    setState(() {
-      _countdownRemaining = 0;
-      _alarmActive = false;
-      _isSending = false;
-      _statusMessage = 'Đã dừng tín hiệu SOS.';
-      _statusColor = const Color(0xFF53709F);
-    });
+    _lastStoppedAt = DateTime.now();
+    if (mounted) {
+      setState(() {
+        _countdownRemaining = 0;
+        _alarmActive = false;
+        _isSending = false;
+        _statusMessage = 'Đã dừng tín hiệu SOS.';
+        _statusColor = const Color(0xFF53709F);
+      });
+    }
+    try {
+      await _alarmService.stop();
+    } catch (_) {}
+    try {
+      await CadeBotVoiceService().stopAlarm();
+    } catch (_) {}
   }
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
+  }
+
+  /// Không tự mở trình gọi điện khi SOS offline. Chỉ gợi ý để người dùng
+  /// chủ động bấm "Gọi ngay", tránh kích hoạt nhầm ACTION_CALL.
+  void _promptEmergencyCall(String phone) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Mất kết nối mạng. Bạn có thể gọi ngay $phone.'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+          label: 'Gọi ngay',
+          onPressed: () => _openDialer(phone),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDialer(String phone) async {
+    final uri = Uri(scheme: 'tel', path: phone);
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      _showMessage('Không thể mở trình gọi điện trên thiết bị này.');
+    }
   }
 
   Future<void> _openOfflineSettings() async {
@@ -230,141 +346,260 @@ class _SosScreenState extends State<SosScreen>
     await _loadSettings();
   }
 
+  Future<void> _openAutoSettings() async {
+    Navigator.of(context).pop();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SosAutoSettingsScreen()),
+    );
+    await _loadSettings();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: const Color(0xFFF5F9FF),
-      drawer: _buildDrawer(context),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0B3B7A),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.menu_rounded),
-          tooltip: 'Tùy chọn SOS',
-          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-        ),
-        title: const Text(
-          'SOS',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.8),
-        ),
-        centerTitle: true,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _isOnline
-                      ? const Color(0xFF1AA06A).withValues(alpha: 0.22)
-                      : const Color(0xFFFFB020).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-                      size: 13,
-                      color: _isOnline
-                          ? const Color(0xFF7CF0C0)
-                          : const Color(0xFFFFD28A),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _isOnline ? 'Online' : 'Offline',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: _isOnline
-                            ? const Color(0xFFB8FFE0)
-                            : const Color(0xFFFFE1B0),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    return ListenableBuilder(
+      listenable: LanguageController.instance,
+      builder: (context, _) {
+        final strings = AppDashboardStrings(LanguageController.instance.locale);
+        final isEn = LanguageController.instance.isEnglish;
+
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: const Color(0xFFF5F9FF),
+          drawer: _buildDrawer(context),
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF0B3B7A),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.menu_rounded),
+              tooltip: 'Tùy chọn SOS',
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
             ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
-          child: Column(
-            children: [
-              _buildShieldVisual(),
-              const SizedBox(height: 20),
-              const Text(
-                'Nhận trợ giúp qua tính năng SOS',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF0A2F5D),
-                  fontSize: 23,
-                  height: 1.2,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Trong trường hợp khẩn cấp, hãy lắc điện thoại 5 lần',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF53709F),
-                  fontSize: 15,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 30),
-              ScaleTransition(scale: _pulseAnimation, child: _buildSosButton()),
-              const SizedBox(height: 16),
-              Text(
-                _countdownRemaining > 0
-                    ? 'BẤM NÚT ĐỎ ĐỂ HỦY'
-                    : 'ẤN NÚT TRONG TRƯỜNG HỢP KHẨN CẤP',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFCF3C3C),
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              if (_alarmActive) ...[
-                const SizedBox(height: 20),
-                _buildAlarmCard(),
-              ],
-              if (_statusMessage != null) ...[
-                const SizedBox(height: 14),
-                _buildStatusCard(),
-              ],
-              const SizedBox(height: 22),
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.location_on_rounded,
-                    size: 15,
-                    color: Color(0xFF8AA5C7),
-                  ),
-                  SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      'Vị trí hiện tại sẽ được gửi kèm báo cáo SOS.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Color(0xFF8AA5C7),
-                        fontSize: 11.5,
+            title: Text(
+              strings.sosTab,
+              style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.8),
+            ),
+            centerTitle: true,
+            actions: [
+              // Nút Toggle Ngôn Ngữ VN | EN
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () => LanguageController.instance.toggleLanguage(),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white54, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.language_rounded, size: 14, color: Colors.white),
+                          const SizedBox(width: 4),
+                          Text(
+                            isEn ? 'EN' : 'VN',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 14),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _isOnline
+                          ? const Color(0xFF1AA06A).withValues(alpha: 0.22)
+                          : const Color(0xFFFFB020).withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                          size: 13,
+                          color: _isOnline
+                              ? const Color(0xFF7CF0C0)
+                              : const Color(0xFFFFD28A),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _isOnline ? 'Online' : 'Offline',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: _isOnline
+                                ? const Color(0xFFB8FFE0)
+                                : const Color(0xFFFFE1B0),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
+          bottomNavigationBar: DashboardNavBar(
+            selectedIndex: 2,
+            onDestinationSelected: (index) {
+              if (index == 2) return;
+              Navigator.of(context).pop(index);
+            },
+          ),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
+              child: Column(
+                children: [
+                  _buildShieldVisual(),
+                  const SizedBox(height: 24),
+                  ScaleTransition(
+                    scale: _pulseAnimation,
+                    child: _buildSosButton(isEn: isEn),
+                  ),
+                  if (_statusMessage != null) ...[
+                    const SizedBox(height: 14),
+                    _buildStatusCard(),
+                  ],
+                  const SizedBox(height: 22),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.location_on_rounded,
+                        size: 15,
+                        color: Color(0xFF8AA5C7),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          isEn
+                              ? 'Your current GPS location will be automatically logged'
+                              : 'Vị trí GPS hiện tại của bạn sẽ được tự động ghi nhận',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF6F8AA9),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 26),
+                  _buildEmergencyContacts(strings),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmergencyContacts(AppDashboardStrings strings) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          strings.emergencyContacts,
+          style: const TextStyle(
+            color: Color(0xFF0A2F5D),
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
         ),
+        const SizedBox(height: 12),
+        _buildContactTile(
+          icon: Icons.security_rounded,
+          color: const Color(0xFF0B6EDB),
+          title: strings.callSecurity,
+          number: '028 3724 4555',
+        ),
+        const SizedBox(height: 8),
+        _buildContactTile(
+          icon: Icons.phone_in_talk_rounded,
+          color: const Color(0xFF1AA06A),
+          title: strings.callHotline,
+          number: '028 3724 4554',
+        ),
+        const SizedBox(height: 8),
+        _buildContactTile(
+          icon: Icons.local_police_rounded,
+          color: const Color(0xFFCF3C3C),
+          title: strings.callPolice,
+          number: '113',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContactTile({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String number,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2EDF9)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Color(0xFF0A2F5D),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  number,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF0B6EDB)),
+            onPressed: () => _openDialer(number),
+          ),
+        ],
       ),
     );
   }
@@ -410,14 +645,19 @@ class _SosScreenState extends State<SosScreen>
     );
   }
 
-  Widget _buildSosButton() {
+  Widget _buildSosButton({required bool isEn}) {
     final isCounting = _countdownRemaining > 0;
+    final isAlarmActive = _alarmActive || _isSending;
     return Semantics(
       button: true,
-      label: isCounting ? 'Hủy SOS' : 'Nút SOS khẩn cấp',
+      label: isAlarmActive
+          ? (isEn ? 'Stop SOS' : 'Dừng SOS')
+          : isCounting
+          ? (isEn ? 'Cancel SOS' : 'Hủy SOS')
+          : (isEn ? 'Emergency SOS button' : 'Nút SOS khẩn cấp'),
       child: GestureDetector(
-        onTap: _isSending
-            ? null
+        onTap: isAlarmActive
+            ? _stopAlarm
             : (isCounting ? _cancelCountdown : _triggerSos),
         child: Container(
           width: 198,
@@ -443,14 +683,31 @@ class _SosScreenState extends State<SosScreen>
             ],
           ),
           child: Center(
-            child: _isSending
-                ? const SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 4,
-                    ),
+            child: isAlarmActive
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        isEn ? 'STOP' : 'DỪNG',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 44,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2,
+                          height: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isEn ? 'TAP TO STOP SOS' : 'BẤM ĐỂ DỪNG SOS',
+                        style: const TextStyle(
+                          color: Color(0xFFFFE3E3),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.3,
+                        ),
+                      ),
+                    ],
                   )
                 : isCounting
                 ? Column(
@@ -466,9 +723,9 @@ class _SosScreenState extends State<SosScreen>
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'BẤM ĐỂ HỦY',
-                        style: TextStyle(
+                      Text(
+                        isEn ? 'TAP TO CANCEL' : 'BẤM ĐỂ HỦY',
+                        style: const TextStyle(
                           color: Color(0xFFFFE3E3),
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -477,10 +734,10 @@ class _SosScreenState extends State<SosScreen>
                       ),
                     ],
                   )
-                : const Column(
+                : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      const Text(
                         'SOS',
                         style: TextStyle(
                           color: Colors.white,
@@ -490,10 +747,10 @@ class _SosScreenState extends State<SosScreen>
                           height: 1,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'KHẨN CẤP',
-                        style: TextStyle(
+                        isEn ? 'EMERGENCY' : 'KHẨN CẤP',
+                        style: const TextStyle(
                           color: Color(0xFFFFE3E3),
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -504,43 +761,6 @@ class _SosScreenState extends State<SosScreen>
                   ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildAlarmCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF1F1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFFCFCF)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.campaign_rounded, color: Color(0xFFCF3C3C)),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Đang phát tín hiệu SOS...',
-              style: TextStyle(
-                color: Color(0xFF9B2C2C),
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: _stopAlarm,
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFCF3C3C),
-              minimumSize: const Size(50, 36),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            child: const Text('Dừng'),
-          ),
-        ],
       ),
     );
   }
@@ -637,6 +857,15 @@ class _SosScreenState extends State<SosScreen>
                 Navigator.of(context).pop();
                 showSosPermissionSheet(context);
               },
+            ),
+            _DrawerOption(
+              icon: Icons.auto_mode_rounded,
+              iconColor: const Color(0xFF7C4DFF),
+              title: 'SOS tự động',
+              subtitle: _settings.autoSosEnabled
+                  ? 'Đang bật · Lắc máy & giọng nói'
+                  : 'Đang tắt · Bấm để bật lại',
+              onTap: _openAutoSettings,
             ),
             _DrawerOption(
               icon: Icons.bolt_rounded,
